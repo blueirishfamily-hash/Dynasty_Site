@@ -280,6 +280,7 @@ export default function Standings() {
             <ClinchTracker
               standings={formattedStandings}
               predictions={predictions?.predictions || []}
+              scenarios={predictions?.clinchScenarios}
               playoffTeams={playoffTeams}
               sidebarExtra={
                 <>

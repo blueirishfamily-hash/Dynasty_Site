@@ -27,6 +27,7 @@ import { requireCommissioner } from "../security/guards";
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
 import { simulateOutlook, type OutlookResult, type OutlookSchedule, type WeeklyRecord } from "../playoffOutlook";
+import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenarios";
 
 // Outlook results are deterministic for a given set of records, so repeat page loads can reuse them.
 const outlookCache = new Map<string, { at: number; result: OutlookResult }>();
@@ -536,6 +537,7 @@ export function registerPlayoffsRoutes(app: Express): void {
       // Real-schedule simulation. It also supplies seed and bye odds, clinch numbers, odds history and
       // the games that move the requesting user's odds. Its odds replace the average-opponent odds above.
       let outlook: OutlookResult | null = null;
+      let scenarios: ClinchScenarios | null = null;
       if (!isPostseason && remainingWeeks > 0) {
         try {
           const leagueIdParam = req.params.leagueId;
@@ -617,6 +619,19 @@ export function registerPlayoffsRoutes(app: Express): void {
               sims: SIMULATIONS,
             });
             outlookCache.set(cacheKey, { at: Date.now(), result: outlook });
+          }
+
+          // This week's clinching scenarios. Skipped for median-game leagues (two results a week) and
+          // once this week's results are already in the records.
+          const weekRecorded = teams.some(t => t.wins + t.losses + t.ties >= currentWeek);
+          if (remainingWeeks > 0 && !(league.settings as any).league_average_match && !weekRecorded) {
+            const gamesLeft = new Map(outlook.teams.map(o => [o.rosterId, o.gamesLeft]));
+            scenarios = clinchScenarios({
+              week: currentWeek,
+              playoffTeams,
+              teams: teams.map(t => ({ rosterId: t.rosterId, wins: t.wins, gamesLeft: gamesLeft.get(t.rosterId) ?? 0 })),
+              games: schedule[currentWeek] ?? [],
+            });
           }
 
           outlook.teams.forEach(o => {
@@ -789,6 +804,7 @@ export function registerPlayoffsRoutes(app: Express): void {
         hasDivisions,
         simulationCount: SIMULATIONS,
         byes: outlook?.byes ?? 0,
+        clinchScenarios: scenarios,
         // Simulated seasons' finishing orders, only when asked for (the Draft Odds play the bracket from them)
         seedSamples: req.query.seedSamples === "1" ? (outlook?.seedSamples ?? null) : undefined,
         outlook: outlook

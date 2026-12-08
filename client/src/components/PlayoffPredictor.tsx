@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSleeper } from "@/lib/sleeper-context";
+import ClinchScenarioBox from "@/components/ClinchScenarioBox";
+import type { ClinchScenarios } from "@shared/clinchScenarios";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -78,6 +80,7 @@ interface PlayoffPredictionData {
   simulationCount: number;
   byes?: number;
   outlook?: OutlookData | null;
+  clinchScenarios?: ClinchScenarios | null;
 }
 
 interface PlayoffPredictorProps {
@@ -234,6 +237,7 @@ export default function PlayoffPredictor({ userId }: PlayoffPredictorProps) {
   const nameOf = (rosterId: number) => predictions.find((p) => p.rosterId === rosterId)?.name ?? `Team ${rosterId}`;
   const userTeam = predictions.find((p) => p.ownerId === userId);
   const me = outlook?.user ?? null;
+  const myScenario = data.clinchScenarios?.teams.find((t) => t.rosterId === userTeam?.rosterId);
 
   // Most likely finish: the seed with the highest chance
   const seedPct = userTeam?.seedPct;
@@ -526,6 +530,9 @@ export default function PlayoffPredictor({ userId }: PlayoffPredictorProps) {
 
   return (
     <div className="space-y-6">
+      {data.clinchScenarios && myScenario && (
+        <ClinchScenarioBox week={data.clinchScenarios.week} scenario={myScenario} isMine nameOf={nameOf} />
+      )}
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
         <div className="contents lg:flex lg:flex-col lg:gap-6">
           {hero}
