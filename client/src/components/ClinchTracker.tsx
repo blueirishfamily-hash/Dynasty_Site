@@ -1,5 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -11,7 +12,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Check } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type KeyboardEvent, type ReactNode } from "react";
+import ClinchScenarioBox from "@/components/ClinchScenarioBox";
+import type { ClinchScenarios } from "@shared/clinchScenarios";
 
 export interface ClinchStanding {
   rank: number;
@@ -42,6 +45,8 @@ interface ClinchTrackerProps {
   standings: ClinchStanding[];
   predictions: ClinchPrediction[];
   playoffTeams: number;
+  /** This week's clinching scenarios, when the regular season has a game to play */
+  scenarios?: ClinchScenarios | null;
   /** Extra cards shown under the clinch cards in the sidebar */
   sidebarExtra?: ReactNode;
 }
@@ -84,7 +89,8 @@ function TeamAvatar({ team, size = "w-8 h-8" }: { team: ClinchStanding; size?: s
   );
 }
 
-export default function ClinchTracker({ standings, predictions, playoffTeams, sidebarExtra }: ClinchTrackerProps) {
+export default function ClinchTracker({ standings, predictions, playoffTeams, scenarios, sidebarExtra }: ClinchTrackerProps) {
+  const [pickedId, setPickedId] = useState<number | null>(null);
   const predMap = new Map(predictions.map((p) => [p.rosterId, p]));
   const hasNumbers = predictions.some((p) => p.magic !== undefined);
 
@@ -131,6 +137,16 @@ export default function ClinchTracker({ standings, predictions, playoffTeams, si
     .sort((a, b) => a.p!.elim! - b.p!.elim!)
     .slice(0, 2);
 
+  // The manager's own team until another one is picked in the table.
+  const shownId = pickedId ?? me?.team.rosterId;
+  const shown = scenarios?.teams.find((t) => t.rosterId === shownId);
+  const canPick = !!scenarios;
+  const pick = (id?: number) => {
+    if (canPick && id !== undefined) setPickedId(id);
+  };
+  const nameOf = (id: number) => standings.find((t) => t.rosterId === id)?.name ?? `Team ${id}`;
+  const picked = (id?: number) => canPick && id !== undefined && id === shownId;
+
   const myPathText = () => {
     if (!me) return null;
     if (me.key === "bye") return "You have clinched a first-round bye.";
@@ -148,7 +164,18 @@ export default function ClinchTracker({ standings, predictions, playoffTeams, si
 
   const sidebar = (
     <div className="space-y-6">
-      {me && (
+      {scenarios && shown && (
+        <div className="space-y-2">
+          <ClinchScenarioBox week={scenarios.week} scenario={shown} isMine={shownId === me?.team.rosterId} nameOf={nameOf} />
+          {me && shownId !== me.team.rosterId && (
+            <Button variant="outline" className="w-full" onClick={() => setPickedId(null)} data-testid="button-my-scenario">
+              Back to my team
+            </Button>
+          )}
+        </div>
+      )}
+
+      {!scenarios && me && (
         <Card className="border-primary/40" data-testid="card-clinch-path">
           <CardHeader className="pb-3">
             <CardTitle className="font-heading text-lg">Your clinch path</CardTitle>
@@ -224,6 +251,7 @@ export default function ClinchTracker({ standings, predictions, playoffTeams, si
           <CardDescription>
             Top {playoffTeams} make the playoffs. Magic number is the wins you need, plus losses by the teams chasing you,
             to clinch. It counts wins only, so tiebreakers can change the finish.
+            {canPick && " Select a team to see its clinching scenario."}
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -249,14 +277,25 @@ export default function ClinchTracker({ standings, predictions, playoffTeams, si
                   return (
                     <Fragment key={team.rank}>
                       <TableRow
-                        className={team.isUser ? "bg-primary/5" : ""}
+                        className={`${picked(team.rosterId) ? "bg-primary/15" : team.isUser ? "bg-primary/5" : ""} ${canPick ? "cursor-pointer" : ""}`}
+                        onClick={() => pick(team.rosterId)}
                         data-testid={`row-team-${team.rank}`}
                       >
                         <TableCell className="text-center font-semibold text-muted-foreground">{team.rank}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <TeamAvatar team={team} />
-                            <span className={`font-medium ${team.isUser ? "text-primary" : ""}`}>{team.name}</span>
+                            {canPick ? (
+                              <button
+                                type="button"
+                                aria-pressed={picked(team.rosterId)}
+                                className={`text-left font-medium hover:underline ${team.isUser ? "text-primary" : ""}`}
+                              >
+                                {team.name}
+                              </button>
+                            ) : (
+                              <span className={`font-medium ${team.isUser ? "text-primary" : ""}`}>{team.name}</span>
+                            )}
                             {team.isUser && <Badge variant="outline" className="text-xs">You</Badge>}
                           </div>
                         </TableCell>
@@ -295,6 +334,20 @@ export default function ClinchTracker({ standings, predictions, playoffTeams, si
                 <div
                   className={`rounded-lg border p-3 space-y-2 ${team.isUser ? "border-primary/50 bg-primary/5" : "border-transparent bg-muted/20"}`}
                   data-testid={`card-team-${team.rank}`}
+                  {...(canPick
+                    ? {
+                        role: "button",
+                        tabIndex: 0,
+                        "aria-pressed": picked(team.rosterId),
+                        onClick: () => pick(team.rosterId),
+                        onKeyDown: (e: KeyboardEvent) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            pick(team.rosterId);
+                          }
+                        },
+                      }
+                    : {})}
                 >
                   <div className="flex items-center gap-2">
                     <span className="w-5 text-sm font-semibold text-muted-foreground">{team.rank}</span>
