@@ -34,6 +34,7 @@ import {
   playerStatsCache,
   STATS_CACHE_TTL,
 } from "./shared";
+import { getLeagueProjectionPoints } from "../sleeperProjections";
 
 export function registerMatchupsRoutes(app: Express): void {
   // Matchup preview: radar strengths, season form, and head-to-head history for two rosters
@@ -373,6 +374,10 @@ export function registerMatchupsRoutes(app: Express): void {
         });
       }
 
+      // Sleeper's own projections for this week in league points; null when Sleeper can't be reached,
+      // and then the recent-average model below is used.
+      const sleeperProj = await getLeagueProjectionPoints(String(season), week, league?.scoring_settings);
+
       // 2025 NFL bye week schedule
       const byeWeeks: Record<number, string[]> = {
         5: ["ATL", "CHI", "GB", "PIT"],
@@ -461,6 +466,14 @@ export function registerMatchupsRoutes(app: Express): void {
           boom = Math.round((positionBase.mean + 1.25 * positionBase.stdDev) * 10) / 10;
           bust = Math.max(0, Math.round((positionBase.mean - 1.0 * positionBase.stdDev) * 10) / 10);
           projectedPoints = Math.round(positionBase.mean * 10) / 10;
+        }
+
+        // Sleeper's projection replaces the model's. It already accounts for byes and injuries, and a player
+        // Sleeper doesn't list projects 0. Boom and bust keep the player's own spread, around the new projection.
+        if (sleeperProj) {
+          projectedPoints = Math.round((sleeperProj.get(playerId) ?? 0) * 10) / 10;
+          boom = Math.max(boom, projectedPoints);
+          bust = Math.min(bust, projectedPoints);
         }
 
         return {

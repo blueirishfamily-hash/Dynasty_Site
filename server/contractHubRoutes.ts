@@ -13,6 +13,7 @@ import {
   parseContractSalaries,
   parsePhaseConfig,
   resolveBids,
+  resolveContractPhase,
   validateRoundResolution,
   validateTrade,
   type BidInput,
@@ -26,6 +27,8 @@ import { rulesForSleeperLeague } from "./leagueRules";
 
 const PHASE_SETTINGS_KEY = "contract_phases_json";
 const PHASE_OVERRIDE_KEY = "contract_current_phase";
+/** "1" when the commissioner moves the contract stages by hand: no dates, no automatic close after the deadline week. */
+export const CONTRACT_STAGE_MANUAL_KEY = "contract_stage_manual";
 const PPG_MIN_GAMES_KEY = "contracts_hub_ppg_min_games";
 const ROUND_CONFIRM_PREFIX = "round_confirm_";
 
@@ -134,6 +137,15 @@ export async function getSeasonClock(leagueId: string) {
   };
 }
 
+export async function getContractStageManual(leagueId: string): Promise<boolean> {
+  return (await storage.getLeagueSetting(leagueId, CONTRACT_STAGE_MANUAL_KEY)) === "1";
+}
+
+export async function setContractStageManual(leagueId: string, manual: boolean): Promise<boolean> {
+  await storage.setLeagueSetting(leagueId, CONTRACT_STAGE_MANUAL_KEY, manual ? "1" : "0");
+  return getContractStageManual(leagueId);
+}
+
 export async function getPhaseState(leagueId: string) {
   const json = await storage.getLeagueSetting(leagueId, PHASE_SETTINGS_KEY);
   const override = await storage.getLeagueSetting(leagueId, PHASE_OVERRIDE_KEY);
@@ -141,15 +153,18 @@ export async function getPhaseState(leagueId: string) {
   const leaguePhases = activePhases(rules);
   const phases = parsePhaseConfig(json, leaguePhases);
   const clock = await getSeasonClock(leagueId);
-  let current = getCurrentPhase(
+  const manualStages = await getContractStageManual(leagueId);
+  // Automatic: the tag / extension / trade window closes on its own once the league's deadline week is complete.
+  // Manual: stages only change when the commissioner moves them.
+  const current = resolveContractPhase({
     phases,
-    Date.now(),
-    (override as LeaguePhaseId) || null,
-    leaguePhases,
-  );
-  // The tag / extension / trade window closes on its own once the league's deadline week is complete.
-  if (current === "regular_season" && clock.deadlinePassed) current = "deadline_passed";
-  return { phases, current, rfaEnabled: rules.rfaEnabled, ...clock };
+    now: Date.now(),
+    manualOverride: (override as LeaguePhaseId) || null,
+    activePhases: leaguePhases,
+    deadlinePassed: clock.deadlinePassed,
+    manualStages,
+  });
+  return { phases, current, manualStages, rfaEnabled: rules.rfaEnabled, ...clock };
 }
 
 /**
@@ -164,7 +179,8 @@ export async function startNewLeagueYear(oldLeagueId: string, newLeagueId: strin
   const { DEAD_CAP_ENABLED_KEY, DEAD_CAP_ENABLED_AT_KEY } = await import("./deadCap");
   // The automatic contract moves switch carries over too, with the date it was turned on.
   const { CONTRACT_MOVES_LIVE_AT_KEY } = await import("./contractMoves");
-  for (const key of [DEAD_CAP_ENABLED_KEY, DEAD_CAP_ENABLED_AT_KEY, CONTRACT_MOVES_LIVE_AT_KEY]) {
+  // The manual stages switch carries over as well.
+  for (const key of [DEAD_CAP_ENABLED_KEY, DEAD_CAP_ENABLED_AT_KEY, CONTRACT_MOVES_LIVE_AT_KEY, CONTRACT_STAGE_MANUAL_KEY]) {
     const value = await storage.getLeagueSetting(oldLeagueId, key);
     if (value) await storage.setLeagueSetting(newLeagueId, key, value);
   }

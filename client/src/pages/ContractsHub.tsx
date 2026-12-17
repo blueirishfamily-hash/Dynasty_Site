@@ -2033,6 +2033,8 @@ function RosterManagementTab({
     },
   });
 
+  // Only the commissioner can undo a tag, and only while the season it covers has not started (the server checks too).
+  const canUndoTags = useIsCommissioner();
   // Undo franchise tag mutation
   const undoTagMutation = useMutation({
     mutationFn: async (contract: ParsedContract) => {
@@ -2220,7 +2222,7 @@ function RosterManagementTab({
                                 Tag
                               </Button>
                             )}
-                            {hasTag && (
+                            {hasTag && canUndoTags && (c.franchiseTagYear ?? currentYear + 1) > currentYear && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -2370,15 +2372,22 @@ const PHASE_ACTION_COPY: Record<LeaguePhaseId, { title: string; detail: string }
 function ContractActionsBanner({
   currentPhase,
   phases,
+  manualStages = false,
 }: {
   currentPhase: LeaguePhaseId;
   phases: PhaseConfigEntry[];
+  manualStages?: boolean;
 }) {
   const leagueRules = useLeagueRules();
   const ACTIVE_PHASES = activePhases(leagueRules);
   const baseCopy = PHASE_ACTION_COPY[currentPhase];
   // The copy says "Week 14"; use this league's deadline week.
-  const copy = { ...baseCopy, detail: baseCopy.detail.replace(/Week 14/g, `Week ${leagueRules.contractDeadlineWeek}`) };
+  const copy = {
+    ...baseCopy,
+    detail: manualStages
+      ? baseCopy.detail.replace(/ The window closes automatically after Week 14\./, " The window stays open until the commissioner moves the stage.")
+      : baseCopy.detail.replace(/Week 14/g, `Week ${leagueRules.contractDeadlineWeek}`),
+  };
   const entry = phases.find(p => p.id === currentPhase);
   const idx = ACTIVE_PHASES.indexOf(currentPhase);
   const next = idx >= 0 && idx < ACTIVE_PHASES.length - 1 ? ACTIVE_PHASES[idx + 1] : null;
@@ -2393,7 +2402,7 @@ function ContractActionsBanner({
               {PHASE_LABELS[currentPhase]}
             </Badge>
             <span className="text-xs text-muted-foreground">
-              Closes {formatPhaseDate(entry?.endAt ?? null)}
+              {manualStages ? "Moved by the commissioner" : `Closes ${formatPhaseDate(entry?.endAt ?? null)}`}
             </span>
           </div>
           <h2 className="text-lg font-semibold font-heading">{copy.title}</h2>
@@ -2731,6 +2740,7 @@ export default function ContractsHub() {
             canAdvance={isCommissioner}
             advancing={advancePhase.isPending}
             onAdvance={next => advancePhase.mutate(next)}
+            manualStages={!!phaseState?.manualStages}
           />
         </div>
         {isLoading ? (
@@ -2787,7 +2797,7 @@ export default function ContractsHub() {
             </TabsContent>
 
             <TabsContent value="contract-actions">
-              <ContractActionsBanner currentPhase={currentPhase} phases={phaseConfig} />
+              <ContractActionsBanner currentPhase={currentPhase} phases={phaseConfig} manualStages={!!phaseState?.manualStages} />
               {selectedRosterId != null && league?.leagueId && canActOnSelected && (
                 <>
                   <PendingContractActionsPanel

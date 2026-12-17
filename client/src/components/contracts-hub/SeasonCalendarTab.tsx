@@ -37,6 +37,7 @@ export function SeasonCalendarBar({
   canAdvance = false,
   advancing = false,
   onAdvance,
+  manualStages = false,
 }: {
   currentYear: number;
   currentPhase: LeaguePhaseId;
@@ -45,15 +46,21 @@ export function SeasonCalendarBar({
   canAdvance?: boolean;
   advancing?: boolean;
   onAdvance?: (next: LeaguePhaseId) => void;
+  /** The commissioner moves the stages by hand, so nothing closes automatically. */
+  manualStages?: boolean;
 }) {
   const leagueRules = useLeagueRules();
   if (phases.length === 0) return null;
   const currentIndex = phases.findIndex(p => p.id === currentPhase);
   const next = currentIndex >= 0 && currentIndex < phases.length - 1 ? phases[currentIndex + 1].id : null;
+  // Manual stages only: the commissioner can also step back one stage.
+  const prev = manualStages && currentIndex > 0 ? phases[currentIndex - 1].id : null;
   // The regular-season window closes on its own after the deadline week; the rollover happens from Settings.
   const advanceNote =
     currentPhase === "regular_season"
-      ? `Closes automatically after Week ${leagueRules.contractDeadlineWeek}`
+      ? manualStages
+        ? null // manual: the commissioner closes the window with the Advance button
+        : `Closes automatically after Week ${leagueRules.contractDeadlineWeek}`
       : currentPhase === "deadline_passed"
         ? "After the championship, roll over from Settings → Advance league year"
         : null;
@@ -67,13 +74,20 @@ export function SeasonCalendarBar({
           <span className="font-medium text-amber-500">{PHASE_LABELS[currentPhase]}</span>
         </p>
         {canAdvance && (
-          advanceNote ? (
-            <p className="text-[11px] text-muted-foreground">{advanceNote}</p>
-          ) : next && onAdvance ? (
-            <Button size="sm" variant="outline" className="h-7 text-xs" disabled={advancing} onClick={() => onAdvance(next)}>
-              {advancing ? "Advancing…" : `Advance to ${PHASE_LABELS[next]}`}
-            </Button>
-          ) : null
+          <div className="flex items-center gap-2 flex-wrap">
+            {prev && onAdvance && (
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={advancing} onClick={() => onAdvance(prev)} data-testid="button-stage-back">
+                {`Back to ${PHASE_LABELS[prev]}`}
+              </Button>
+            )}
+            {advanceNote ? (
+              <p className="text-[11px] text-muted-foreground">{advanceNote}</p>
+            ) : next && onAdvance ? (
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={advancing} onClick={() => onAdvance(next)} data-testid="button-stage-advance">
+                {advancing ? "Advancing…" : `Advance to ${PHASE_LABELS[next]}`}
+              </Button>
+            ) : null}
+          </div>
         )}
         {!canAdvance && <p className="text-[11px] text-muted-foreground">Tags, extensions and trades: regular season through Week {leagueRules.contractDeadlineWeek}</p>}
       </div>

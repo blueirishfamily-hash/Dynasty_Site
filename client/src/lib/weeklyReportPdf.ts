@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { PreviewMatchup, ReportData, TeamRef, WeekGame } from "@shared/weeklyReport";
+import { drawPlayoffEdition } from "./weeklyReportPlayoffPdf";
 
 // ─── Playoff data (from the playoff-predictions endpoint) ────────────────────
 
@@ -41,10 +42,10 @@ export interface PlayoffData {
 
 // ─── Layout and colors (broadcast style: near-black, neon green, hot orange) ─
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
-const COLORS = {
+export const COLORS = {
   bg: hex("#05080F"),
   heroBg: hex("#0B1A18"),
   line: hex("#1F2A3A"),
@@ -61,20 +62,20 @@ const COLORS = {
   divRow: hex("#2A2110"),
 };
 
-const PAGE_W = 612;
-const PAGE_H = 792;
-const MARGIN = 33;
-const CONTENT_W = PAGE_W - MARGIN * 2;
+export const PAGE_W = 612;
+export const PAGE_H = 792;
+export const MARGIN = 33;
+export const CONTENT_W = PAGE_W - MARGIN * 2;
 const REGULAR_SEASON_WEEKS = 14;
 const TOTAL_PAGES = 4;
 
 /** Helvetica (the built-in PDF font) cannot draw emoji or most non-Latin characters. */
-function clean(s: string): string {
+export function clean(s: string): string {
   const stripped = s.replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
   return stripped || "?";
 }
 
-function fmt(n: number, digits = 1): string {
+export function fmt(n: number, digits = 1): string {
   return n.toFixed(digits);
 }
 
@@ -207,7 +208,7 @@ export async function loadReportFonts(): Promise<ReportFonts | null> {
 type FontKind = "body" | "display";
 type TextOpts = { size?: number; color?: RGB; bold?: boolean; align?: "left" | "center" | "right"; spacing?: number; font?: FontKind };
 
-class Canvas {
+export class Canvas {
   doc: jsPDF;
   avatars: Map<string, string>;
   /** True when Oswald is registered on this document. */
@@ -900,6 +901,11 @@ export function buildWeeklyReportPdf(
   fonts?: ReportFonts | null,
 ): jsPDF {
   const c = new Canvas(avatars, fonts);
+  // Playoff weeks get their own edition instead of the regular season pages.
+  if (report.playoff) {
+    drawPlayoffEdition(c, report, report.playoff);
+    return c.doc;
+  }
   pageOne(c, report);
   pageTwo(c, report);
   pageThree(c, report, playoff);
@@ -909,5 +915,5 @@ export function buildWeeklyReportPdf(
 
 export function reportFileName(report: ReportData): string {
   const base = clean(report.leagueName).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "League";
-  return `${base}-Week-${report.week}-Report.pdf`;
+  return `${base}-Week-${report.week}-${report.playoff ? "Playoff-" : ""}Report.pdf`;
 }

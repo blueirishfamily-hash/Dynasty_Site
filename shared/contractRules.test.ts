@@ -11,6 +11,7 @@ import {
   formatPhaseDate,
   getCurrentPhase,
   parsePhaseConfig,
+  resolveContractPhase,
   releaseCapHold,
   resolveBids,
   validateRoundResolution,
@@ -152,5 +153,38 @@ describe("phase dates", () => {
     expect(formatPhaseDate(null)).toBe("Date TBD");
     const phase = getCurrentPhase(phases, Date.now(), "fa_round_1");
     expect(phase).toBe("fa_round_1");
+  });
+});
+
+describe("resolveContractPhase", () => {
+  const dated = [
+    { id: "fa_round_1" as const, startAt: 1000, endAt: 2000 },
+    { id: "regular_season" as const, startAt: 2001, endAt: 9000 },
+  ];
+  const undated = parsePhaseConfig(null);
+
+  it("closes the regular season stage on its own once the deadline passes", () => {
+    const p = resolveContractPhase({ phases: undated, manualOverride: "regular_season", deadlinePassed: true, manualStages: false });
+    expect(p).toBe("deadline_passed");
+  });
+
+  it("stays open past the deadline when stages are manual", () => {
+    const p = resolveContractPhase({ phases: undated, manualOverride: "regular_season", deadlinePassed: true, manualStages: true });
+    expect(p).toBe("regular_season");
+    // Even with nothing set yet.
+    expect(resolveContractPhase({ phases: undated, manualOverride: null, deadlinePassed: true, manualStages: true })).toBe("regular_season");
+  });
+
+  it("ignores phase dates when manual and follows the commissioner's stage", () => {
+    const auto = resolveContractPhase({ phases: dated, now: 1500, manualOverride: "regular_season", deadlinePassed: false, manualStages: false });
+    expect(auto).toBe("fa_round_1");
+    const manual = resolveContractPhase({ phases: dated, now: 1500, manualOverride: "regular_season", deadlinePassed: false, manualStages: true });
+    expect(manual).toBe("regular_season");
+    const moved = resolveContractPhase({ phases: dated, now: 1500, manualOverride: "fa_round_1", deadlinePassed: true, manualStages: true });
+    expect(moved).toBe("fa_round_1");
+  });
+
+  it("lets the commissioner close the window by hand when manual", () => {
+    expect(resolveContractPhase({ phases: undated, manualOverride: "deadline_passed", deadlinePassed: false, manualStages: true })).toBe("deadline_passed");
   });
 });

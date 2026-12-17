@@ -24,8 +24,10 @@ import {
   STATS_CACHE_TTL,
 } from "./shared";
 import { requireCommissioner } from "../security/guards";
+import { getLeagueProjectionPoints } from "../sleeperProjections";
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
+import type { RawBracketGame } from "../../shared/playoffReport";
 import { simulateOutlook, type OutlookResult, type OutlookSchedule, type WeeklyRecord } from "../playoffOutlook";
 import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenarios";
 
@@ -58,6 +60,24 @@ export function registerPlayoffsRoutes(app: Express): void {
           matchupsByWeek[w] = await getLeagueMatchups(leagueId, w).catch(() => []);
         }),
       );
+
+      // Playoff weeks switch the report to the playoff edition. Seeds are the final standings (wins, then points for),
+      // the same order the bracket page uses. If Sleeper has no bracket yet, the report projects one from the seeds.
+      const playoffWeekStart = Number((league?.settings as any)?.playoff_week_start) || 15;
+      let playoffInput: ReportInput["playoff"];
+      if (week >= playoffWeekStart) {
+        const bracket: RawBracketGame[] | null = await getWinnersBracket(leagueId).catch(() => null);
+        const seedOrder = [...rosters]
+          .map(r => ({ id: r.roster_id, wins: r.settings.wins, pf: r.settings.fpts + (r.settings.fpts_decimal || 0) / 100 }))
+          .sort((a, b) => b.wins - a.wins || b.pf - a.pf)
+          .map(r => r.id);
+        playoffInput = {
+          playoffWeekStart,
+          playoffTeams: Number((league?.settings as any)?.playoff_teams) || 6,
+          bracket,
+          seedOrder,
+        };
+      }
 
       const userMap = new Map<string, SleeperLeagueUser>();
       users.forEach(u => userMap.set(u.user_id, u));
@@ -93,6 +113,8 @@ export function registerPlayoffsRoutes(app: Express): void {
         matchupsByWeek,
         players: playerRecord,
         byeTeams: BYE_WEEKS[week] || [],
+        sleeperProjections: await getLeagueProjectionPoints(league?.season || nflState.season, week, league?.scoring_settings),
+        playoff: playoffInput,
       };
       const report = buildWeeklyReport(input);
       // All-time head to head. A failure here must not fail the report; the PDF falls back to this season.
@@ -104,6 +126,15 @@ export function registerPlayoffsRoutes(app: Express): void {
           report.preview.matchups.forEach((m, i) => {
             m.history = series[i];
           });
+          if (report.playoff) {
+            // Recent champions for the title game page: newest first, only seasons that finished.
+            const nameOf = new Map(history.franchises.map(f => [f.id, f.name] as const));
+            report.playoff.pastChampions = [...history.seasons]
+              .filter(s => s.complete && s.championId)
+              .sort((a, b) => Number(b.season) - Number(a.season))
+              .slice(0, 3)
+              .map(s => ({ season: s.season, name: nameOf.get(s.championId as string) ?? "Unknown" }));
+          }
         }
       } catch (error) {
         console.error("[Weekly Report] Could not load league history for head to head:", error);

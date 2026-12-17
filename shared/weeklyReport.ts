@@ -3,6 +3,8 @@
  * and the client (which renders it to PDF).
  */
 
+import type { PlayoffSection } from "./playoffReport";
+
 export interface TeamRef {
   rosterId: number;
   name: string;
@@ -63,6 +65,8 @@ export interface PreviewMatchup {
     seasonsCovered: number;
     last: { season: string; week: number; aScore: number; bScore: number; label?: string } | null;
   } | null;
+  /** Present in playoff weeks: the playoff edition of the report. Absent for regular season weeks. */
+  playoff?: PlayoffSection | null;
 }
 
 export interface ReportData {
@@ -97,4 +101,6 @@ export interface ReportData {
     cold: Array<TeamRef & { delta: number; last4: number; earlier: number }>;
     all: Array<TeamRef & { delta: number; last4: number; earlier: number }>;
   } | null;
+  /** Present in playoff weeks: the playoff edition of the report. Absent for regular season weeks. */
+  playoff?: PlayoffSection | null;
 }

@@ -11,6 +11,8 @@ export interface ContractPhaseState {
   projectionYear?: number;
   /** Week 14 of the contract year is complete. */
   deadlinePassed?: boolean;
+  /** The commissioner moves the stages by hand: no dates, no automatic close after the deadline week. */
+  manualStages?: boolean;
 }
 
 export function useContractPhase(leagueId: string | undefined) {

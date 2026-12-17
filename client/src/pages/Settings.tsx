@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { RefreshCw, Check, Bell, User, Database, FileDown, Scissors } from "lucide-react";
+import { RefreshCw, Check, Bell, User, Database, FileDown, Scissors, SlidersHorizontal } from "lucide-react";
 import { buildWeeklyReportPdf, collectAvatarUrls, loadAvatars, loadReportFonts, reportFileName, type PlayoffData } from "@/lib/weeklyReportPdf";
 import type { ReportData } from "@shared/weeklyReport";
 import { useIsCommissioner } from "@/lib/commissioner";
@@ -82,6 +82,43 @@ export default function Settings() {
       toast({ title: "Not saved", description: err instanceof Error ? err.message : "Please try again.", variant: "destructive" });
     } finally {
       setIsSavingDeadCap(false);
+    }
+  };
+  // Manual contract stages: off = dates and the deadline week move the stage; on = only the commissioner does.
+  const stageManualKey = ["/api/league", league?.leagueId, "settings", "contract-stage-manual"];
+  const { data: stageManualSetting } = useQuery<{ manual: boolean }>({
+    queryKey: stageManualKey,
+    queryFn: async () => {
+      const res = await fetch(`/api/league/${league?.leagueId}/settings/contract-stage-manual`);
+      if (!res.ok) throw new Error("Could not load the contract stage setting");
+      return res.json();
+    },
+    enabled: !!league?.leagueId && isCommissioner,
+  });
+  const [isSavingStageManual, setIsSavingStageManual] = useState(false);
+  const setStageManual = async (manual: boolean) => {
+    if (!user?.userId || !league?.leagueId) return;
+    setIsSavingStageManual(true);
+    try {
+      const res = await fetch(
+        `/api/league/${league.leagueId}/settings/contract-stage-manual?userId=${encodeURIComponent(user.userId)}`,
+        { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ manual }) },
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Could not change the setting");
+      queryClient.setQueryData(stageManualKey, body);
+      queryClient.invalidateQueries({ queryKey: ["/api/league", league.leagueId, "contract-phase"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/league", league.leagueId, "contracts"] });
+      toast({
+        title: manual ? "Contract stages are manual" : "Contract stages are automatic",
+        description: manual
+          ? "The stage only changes when you move it. The end of the regular season will not close the re-sign and extension window."
+          : "Phase dates and the deadline week move the stage again.",
+      });
+    } catch (err) {
+      toast({ title: "Not saved", description: err instanceof Error ? err.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setIsSavingStageManual(false);
     }
   };
   const [isExportingReport, setIsExportingReport] = useState(false);
@@ -545,6 +582,43 @@ export default function Settings() {
                   <RefreshCw className={`w-4 h-4 mr-2 ${isAdvancing ? "animate-spin" : "hidden"}`} />
                   {isAdvancing ? "Advancing..." : "Advance League Year"}
                 </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {isCommissioner && (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-5 h-5 text-muted-foreground" />
+                <CardTitle className="font-heading text-lg">Contract Stages</CardTitle>
+              </div>
+              <CardDescription>
+                Choose whether the contract stage moves on its own or only when you move it.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor="contract-stage-manual">Move contract stages manually</Label>
+                  <p className="text-sm text-muted-foreground">
+                    {stageManualSetting?.manual
+                      ? "On. Nothing moves the stage except you."
+                      : "Off. Phase dates and the end of the deadline week move the stage."}
+                  </p>
+                </div>
+                <Switch
+                  id="contract-stage-manual"
+                  checked={!!stageManualSetting?.manual}
+                  disabled={!stageManualSetting || isSavingStageManual}
+                  onCheckedChange={setStageManual}
+                  data-testid="switch-contract-stage-manual"
+                />
+              </div>
+              <div className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground space-y-1">
+                <p>When on, the end of the regular season does not close the re-sign and extension window (tags, extensions and trades). It stays open until you move the stage to Deadline Passed or the next stage in the Contracts Hub.</p>
+                <p>Phase dates are ignored while this is on. Moving stages in the Contracts Hub works as usual.</p>
               </div>
             </CardContent>
           </Card>

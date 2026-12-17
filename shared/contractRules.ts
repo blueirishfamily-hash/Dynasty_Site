@@ -506,6 +506,27 @@ export function getCurrentPhase(
   return "regular_season";
 }
 
+/**
+ * The stage the contract year is in right now.
+ * Automatic (default): phase dates move it along, and the regular season stage closes by itself once the deadline
+ * week is complete or the NFL season is over.
+ * Manual: nothing moves it. Phase dates and the deadline are ignored, and it stays at the stage the commissioner
+ * last set (the regular season stage if none was set) until the commissioner moves it.
+ */
+export function resolveContractPhase(params: {
+  phases: PhaseConfigEntry[];
+  now?: number;
+  manualOverride: LeaguePhaseId | null;
+  activePhases?: readonly LeaguePhaseId[];
+  deadlinePassed: boolean;
+  manualStages: boolean;
+}): LeaguePhaseId {
+  const phases = params.manualStages ? params.phases.map(p => ({ ...p, startAt: null, endAt: null })) : params.phases;
+  const current = getCurrentPhase(phases, params.now ?? Date.now(), params.manualOverride, params.activePhases ?? ACTIVE_PHASES);
+  if (!params.manualStages && current === "regular_season" && params.deadlinePassed) return "deadline_passed";
+  return current;
+}
+
 export function formatPhaseDate(ts: number | null): string {
   if (ts == null) return "Date TBD";
   return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });

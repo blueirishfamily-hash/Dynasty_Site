@@ -46,6 +46,33 @@ export function registerSettingsRoutes(app: Express): void {
     }
   });
 
+  // Manual contract stages: when on, nothing moves the contract stage except the commissioner
+  // (no phase dates, no automatic close of the regular season stage after the deadline week).
+  app.get("/api/league/:leagueId/settings/contract-stage-manual", async (req, res) => {
+    try {
+      const { getContractStageManual } = await import("../contractHubRoutes");
+      res.json({ manual: await getContractStageManual(req.params.leagueId) });
+    } catch (error) {
+      console.error("Error fetching contract stage manual setting:", error);
+      res.status(500).json({ error: "Failed to fetch contract stage setting", message: dbErrorMessage(error) });
+    }
+  });
+
+  app.put("/api/league/:leagueId/settings/contract-stage-manual", async (req, res) => {
+    try {
+      const { manual } = req.body;
+      if (typeof manual !== "boolean") {
+        return res.status(400).json({ error: "manual must be a boolean" });
+      }
+      if (!(await requireCommissioner(req, res))) return;
+      const { setContractStageManual } = await import("../contractHubRoutes");
+      res.json({ manual: await setContractStageManual(req.params.leagueId, manual) });
+    } catch (error) {
+      console.error("Error setting contract stage manual setting:", error);
+      res.status(500).json({ error: "Failed to set contract stage setting" });
+    }
+  });
+
   // Get league setting (generic - must come AFTER specific routes like dead-cap-enabled)
   app.get("/api/league/:leagueId/settings/:settingKey", async (req, res) => {
     try {

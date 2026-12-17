@@ -13,6 +13,7 @@
  */
 import type { SleeperMatchup } from "./sleeper";
 import type { ReportData, TeamRef, WeekGame, Award, PreviewMatchup, PowerRow, SeasonRecords, Storyline } from "../shared/weeklyReport";
+import { buildPlayoffSection, resolvePlayoff, type PlayoffInput, type ProjectionDetail } from "./playoffReport";
 
 const POSITION_BASELINES: Record<string, { mean: number; stdDev: number }> = {
   QB: { mean: 18, stdDev: 6 },
@@ -71,6 +72,13 @@ export interface ReportInput {
   players: Record<string, ReportPlayer>;
   /** NFL teams on bye during the report week. */
   byeTeams: string[];
+  /**
+   * Sleeper's projection for each player in the report week, in league points. When present it replaces the
+   * recent-average model (a player Sleeper doesn't list projects 0). When absent the old model is used.
+   */
+  sleeperProjections?: Map<string, number> | null;
+  /** Set in playoff weeks: the bracket and seeds. Switches the report to the playoff edition. */
+  playoff?: PlayoffInput;
 }
 
 // ─── Model helpers ────────────────────────────────────────────────────────────
@@ -132,11 +140,12 @@ interface Candidate {
 export function optimalLineup(
   candidates: Candidate[],
   rosterPositions: string[],
-): { total: number; variance: number; ids: string[] } {
+): { total: number; variance: number; ids: string[]; slots: Array<{ slot: string; id: string; points: number }> } {
   const used = new Set<string>();
   let total = 0;
   let variance = 0;
   const ids: string[] = [];
+  const slots: Array<{ slot: string; id: string; points: number }> = [];
   for (const slot of orderSlots(rosterPositions)) {
     const best = candidates
       .filter(c => !used.has(c.id) && slotEligible(c.position, slot))
@@ -146,9 +155,10 @@ export function optimalLineup(
       total += best.points;
       variance += best.variance;
       ids.push(best.id);
+      slots.push({ slot, id: best.id, points: best.points });
     }
   }
-  return { total, variance, ids };
+  return { total, variance, ids, slots };
 }
 
 /** Standard normal CDF (Abramowitz & Stegun 7.1.26). */
@@ -208,7 +218,7 @@ function pairsForWeek(matchups: SleeperMatchup[]): Pair[] {
 }
 
 export function buildWeeklyReport(input: ReportInput): ReportData {
-  const { week, season, leagueName, rosterPositions, teams, matchupsByWeek, players, byeTeams } = input;
+  const { week, season, leagueName, rosterPositions, teams, matchupsByWeek, players, byeTeams, sleeperProjections } = input;
   const resultsWeek = week - 1;
   const teamByRoster = new Map(teams.map(t => [t.rosterId, t]));
   const ref = (rosterId: number): TeamRef => {
@@ -447,18 +457,31 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
       const p = players[pid];
       const injured = !!p?.injuryStatus && INACTIVE_STATUSES.includes(p.injuryStatus);
       const onBye = !!p?.team && byeSet.has(p.team);
-      const proj = projectPlayer(history.get(pid) || [], p?.position || "UNK", injured || onBye);
+      // The recent-average model still supplies the spread used for win odds.
+      const proj = projectPlayer(history.get(pid) || [], p?.position || "UNK", false);
+      const fromSleeper = sleeperProjections ? sleeperProjections.get(pid) ?? 0 : null;
+      const willNotPlay = injured || onBye;
       return {
         id: pid,
         position: p?.position || "UNK",
-        points: proj.mean,
-        variance: proj.stdDev ** 2,
+        points: fromSleeper != null ? fromSleeper : willNotPlay ? 0 : proj.mean,
+        variance: fromSleeper != null && fromSleeper === 0 ? 0 : proj.stdDev ** 2,
       };
     });
     return optimalLineup(candidates, rosterPositions);
   };
 
-  const previewPairs = pairsForWeek(matchupsByWeek[week] || []);
+  // Playoff weeks: only the title-bracket games (and the third place game) are previewed, higher seed on the left.
+  const resolvedPlayoff = input.playoff ? resolvePlayoff(input.playoff, week) : null;
+  const previewPairs: Pair[] = resolvedPlayoff
+    ? [...resolvedPlayoff.current, ...(resolvedPlayoff.thirdPlace ? [resolvedPlayoff.thirdPlace] : [])].map(g => {
+        const entries = matchupsByWeek[week] || [];
+        return {
+          a: { rosterId: g.a, points: entries.find(m => m.roster_id === g.a)?.points || 0 },
+          b: { rosterId: g.b, points: entries.find(m => m.roster_id === g.b)?.points || 0 },
+        };
+      })
+    : pairsForWeek(matchupsByWeek[week] || []);
   const matchups: PreviewMatchup[] = previewPairs.map(p => {
     const pa = projectionFor(p.a.rosterId);
     const pb = projectionFor(p.b.rosterId);
@@ -585,6 +608,37 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
     });
   }
 
+  // Playoff edition: bracket, title odds and recaps for the previewed round.
+  let playoffSection: ReportData["playoff"] = null;
+  if (input.playoff && resolvedPlayoff) {
+    const injuredNow = ["Out", "Doubtful", "IR", "PUP", "Sus"];
+    const lastStarters = new Map<number, string[]>(lastMatchups.map(m => [m.roster_id, (m.starters || []).filter(id => id && id !== "0")]));
+    playoffSection = buildPlayoffSection({
+      week,
+      input: input.playoff,
+      resolved: resolvedPlayoff,
+      teamRef: ref,
+      record: rid => record.get(rid) ?? { w: 0, l: 0, t: 0, pf: 0 },
+      projection: (rid): ProjectionDetail => {
+        const p = projectionFor(rid);
+        return { mean: p.total, total: p.total, variance: p.variance, slots: p.slots };
+      },
+      matchupsByWeek,
+      players,
+      bestLineup: m => {
+        const roster = teamByRoster.get(m.roster_id);
+        const candidates: Candidate[] = (roster?.playerIds || []).map(pid => ({
+          id: pid,
+          position: players[pid]?.position || "UNK",
+          points: m.players_points?.[pid] ?? 0,
+          variance: 0,
+        }));
+        return optimalLineup(candidates, rosterPositions).total;
+      },
+      injuredStarters: rid => (lastStarters.get(rid) || []).filter(pid => injuredNow.includes(players[pid]?.injuryStatus ?? "")).length,
+    });
+  }
+
   return {
     week,
     resultsWeek,
@@ -607,5 +661,6 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
     },
     preview: { matchups, tossUp, biggestMismatch, shootout, storylines },
     hotCold,
+    ...(playoffSection ? { playoff: playoffSection } : {}),
   };
 }
