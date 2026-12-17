@@ -138,7 +138,7 @@ export default function Settings() {
       const report: ReportData = await res.json();
       const playoffRes = await fetch(`/api/sleeper/league/${league.leagueId}/playoff-predictions`);
       const playoff: PlayoffData | null = playoffRes.ok ? await playoffRes.json() : null;
-      const [avatars, fonts] = await Promise.all([loadAvatars(collectAvatarUrls(report, playoff)), loadReportFonts()]);
+      const [avatars, fonts] = await Promise.all([loadAvatars(collectAvatarUrls(report, playoff)), loadReportFonts(!!report.playoff)]);
       buildWeeklyReportPdf(report, playoff, avatars, fonts).save(reportFileName(report));
       toast({ title: "Report downloaded", description: `Week ${report.week} report saved as PDF.` });
     } catch (err) {

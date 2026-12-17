@@ -71,7 +71,7 @@ const TOTAL_PAGES = 4;
 
 /** Helvetica (the built-in PDF font) cannot draw emoji or most non-Latin characters. */
 export function clean(s: string): string {
-  const stripped = s.replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
+  const stripped = s.replace(/[^\x20-\x7E\u00B7]/g, "").replace(/\s+/g, " ").trim();
   return stripped || "?";
 }
 
@@ -177,9 +177,12 @@ export function h2hSeries(m: PreviewMatchup): string {
 export interface ReportFonts {
   regular: string;
   bold: string;
+  /** Barlow and Barlow Condensed for the playoff edition. Missing when they could not be fetched. */
+  playoff?: { condensed: string; body: string; bodyBold: string };
 }
 
 let fontCache: ReportFonts | null = null;
+let playoffFontCache: ReportFonts["playoff"] | undefined;
 
 async function fetchBase64(url: string): Promise<string> {
   const res = await fetch(url);
@@ -191,16 +194,31 @@ async function fetchBase64(url: string): Promise<string> {
 }
 
 /** Fetches the Oswald TTFs (base64) once per page load. Returns null if they cannot be loaded; the report then uses Helvetica. */
-export async function loadReportFonts(): Promise<ReportFonts | null> {
-  if (fontCache) return fontCache;
-  try {
-    const [regular, bold] = await Promise.all([fetchBase64("/fonts/Oswald-Regular.ttf"), fetchBase64("/fonts/Oswald-Bold.ttf")]);
-    fontCache = { regular, bold };
-    return fontCache;
-  } catch (error) {
-    console.warn("Could not load report fonts, using Helvetica:", error);
-    return null;
+export async function loadReportFonts(withPlayoff = false): Promise<ReportFonts | null> {
+  let base = fontCache;
+  if (!base) {
+    try {
+      const [regular, bold] = await Promise.all([fetchBase64("/fonts/Oswald-Regular.ttf"), fetchBase64("/fonts/Oswald-Bold.ttf")]);
+      base = fontCache = { regular, bold };
+    } catch (error) {
+      console.warn("Could not load report fonts, using Helvetica:", error);
+      return null;
+    }
   }
+  if (!withPlayoff) return base;
+  if (!playoffFontCache) {
+    try {
+      const [condensed, body, bodyBold] = await Promise.all([
+        fetchBase64("/fonts/BarlowCondensed-Bold.ttf"),
+        fetchBase64("/fonts/Barlow-Regular.ttf"),
+        fetchBase64("/fonts/Barlow-Bold.ttf"),
+      ]);
+      playoffFontCache = { condensed, body, bodyBold };
+    } catch (error) {
+      console.warn("Could not load the playoff edition fonts, using Oswald:", error);
+    }
+  }
+  return { ...base, playoff: playoffFontCache };
 }
 
 // ─── Drawing helpers ────────────────────────────────────────────────────────
@@ -213,10 +231,27 @@ export class Canvas {
   avatars: Map<string, string>;
   /** True when Oswald is registered on this document. */
   hasDisplay = false;
+  /** True when Barlow and Barlow Condensed are registered on this document (the playoff edition). */
+  hasBarlow = false;
+  /** Draw with Barlow instead of Helvetica and Oswald. Set by the playoff edition. */
+  useBarlow = false;
 
   constructor(avatars: Map<string, string>, fonts?: ReportFonts | null) {
     this.doc = new jsPDF({ unit: "pt", format: "letter", orientation: "portrait" });
     this.avatars = avatars;
+    if (fonts?.playoff) {
+      try {
+        this.doc.addFileToVFS("BarlowCondensed-Bold.ttf", fonts.playoff.condensed);
+        this.doc.addFont("BarlowCondensed-Bold.ttf", "BarlowCondensed", "bold");
+        this.doc.addFileToVFS("Barlow-Regular.ttf", fonts.playoff.body);
+        this.doc.addFont("Barlow-Regular.ttf", "Barlow", "normal");
+        this.doc.addFileToVFS("Barlow-Bold.ttf", fonts.playoff.bodyBold);
+        this.doc.addFont("Barlow-Bold.ttf", "Barlow", "bold");
+        this.hasBarlow = true;
+      } catch (error) {
+        console.warn("Could not register the playoff edition fonts, using Oswald:", error);
+      }
+    }
     if (fonts) {
       try {
         this.doc.addFileToVFS("Oswald-Bold.ttf", fonts.bold);
@@ -231,6 +266,11 @@ export class Canvas {
   }
 
   private setFace(bold: boolean, font: FontKind) {
+    if (this.useBarlow && this.hasBarlow) {
+      if (font === "display") this.doc.setFont("BarlowCondensed", "bold");
+      else this.doc.setFont("Barlow", bold ? "bold" : "normal");
+      return;
+    }
     if (font === "display" && this.hasDisplay) this.doc.setFont("Oswald", bold ? "bold" : "normal");
     else this.doc.setFont("helvetica", bold || font === "display" ? "bold" : "normal");
   }
@@ -903,6 +943,7 @@ export function buildWeeklyReportPdf(
   const c = new Canvas(avatars, fonts);
   // Playoff weeks get their own edition instead of the regular season pages.
   if (report.playoff) {
+    c.useBarlow = true;
     drawPlayoffEdition(c, report, report.playoff);
     return c.doc;
   }
