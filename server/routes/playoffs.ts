@@ -25,6 +25,7 @@ import {
 } from "./shared";
 import { requireCommissioner } from "../security/guards";
 import { getLeagueProjectionPoints } from "../sleeperProjections";
+import { summarizeChampionshipOutlook, type ChampionshipOutlook } from "../../shared/championshipOutlook";
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
 import type { RawBracketGame } from "../../shared/playoffReport";
@@ -34,6 +35,90 @@ import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenar
 // Outlook results are deterministic for a given set of records, so repeat page loads can reuse them.
 const outlookCache = new Map<string, { at: number; result: OutlookResult }>();
 const OUTLOOK_TTL = 5 * 60 * 1000;
+const championshipCache = new Map<string, { at: number; result: ChampionshipOutlook }>();
+
+/**
+ * Everything the weekly report needs for one league: matchups for weeks 1 to the report week, rosters, players,
+ * Sleeper's projections and, in the playoffs, the bracket. `input` is null while there is no completed week yet.
+ */
+async function buildReportInput(
+  leagueId: string,
+  requestedWeek: number | null,
+): Promise<{ week: number; rosters: SleeperRoster[]; input: ReportInput | null }> {
+  const [league, rosters, users, players, nflState] = await Promise.all([
+    getLeague(leagueId).catch(() => null),
+    getLeagueRosters(leagueId),
+    getLeagueUsers(leagueId),
+    getAllPlayers(),
+    getNFLState(),
+  ]);
+  const week = requestedWeek || getEffectiveWeek(nflState, league);
+  if (week < 2) return { week, rosters, input: null };
+
+  const matchupsByWeek: Record<number, SleeperMatchup[]> = {};
+  await Promise.all(
+    Array.from({ length: week }, (_, i) => i + 1).map(async w => {
+      matchupsByWeek[w] = await getLeagueMatchups(leagueId, w).catch(() => []);
+    }),
+  );
+
+  // Playoff weeks switch the report to the playoff edition. Seeds are the final standings (wins, then points for),
+  // the same order the bracket page uses. If Sleeper has no bracket yet, the report projects one from the seeds.
+  const playoffWeekStart = Number((league?.settings as any)?.playoff_week_start) || 15;
+  let playoffInput: ReportInput["playoff"];
+  if (week >= playoffWeekStart) {
+    const bracket: RawBracketGame[] | null = await getWinnersBracket(leagueId).catch(() => null);
+    const seedOrder = [...rosters]
+      .map(r => ({ id: r.roster_id, wins: r.settings.wins, pf: r.settings.fpts + (r.settings.fpts_decimal || 0) / 100 }))
+      .sort((a, b) => b.wins - a.wins || b.pf - a.pf)
+      .map(r => r.id);
+    playoffInput = {
+      playoffWeekStart,
+      playoffTeams: Number((league?.settings as any)?.playoff_teams) || 6,
+      bracket,
+      seedOrder,
+    };
+  }
+
+  const userMap = new Map<string, SleeperLeagueUser>();
+  users.forEach(u => userMap.set(u.user_id, u));
+  const teams: ReportTeam[] = rosters.map(r => {
+    const u = userMap.get(r.owner_id);
+    const name = u?.metadata?.team_name || u?.display_name || `Team ${r.roster_id}`;
+    return {
+      rosterId: r.roster_id,
+      name,
+      initials: getTeamInitials(name),
+      avatar: u?.avatar ? `https://sleepercdn.com/avatars/thumbs/${u.avatar}` : null,
+      playerIds: r.players || [],
+    };
+  });
+
+  const playerRecord: Record<string, ReportPlayer> = {};
+  for (const [id, p] of Object.entries(players)) {
+    playerRecord[id] = {
+      id,
+      name: `${p.first_name} ${p.last_name}`,
+      position: p.position,
+      team: p.team || "",
+      injuryStatus: p.injury_status || null,
+    };
+  }
+
+  const input: ReportInput = {
+    week,
+    season: league?.season || nflState.season,
+    leagueName: league?.name || "League",
+    rosterPositions: league?.roster_positions || [],
+    teams,
+    matchupsByWeek,
+    players: playerRecord,
+    byeTeams: BYE_WEEKS[week] || [],
+    sleeperProjections: await getLeagueProjectionPoints(league?.season || nflState.season, week, league?.scoring_settings),
+    playoff: playoffInput,
+  };
+  return { week, rosters, input };
+}
 
 export function registerPlayoffsRoutes(app: Express): void {
   // Playoff predictor - simulate remaining season
@@ -42,80 +127,10 @@ export function registerPlayoffsRoutes(app: Express): void {
     try {
       const { leagueId } = req.params;
       if (!(await requireCommissioner(req, res))) return;
-      const [league, rosters, users, players, nflState] = await Promise.all([
-        getLeague(leagueId).catch(() => null),
-        getLeagueRosters(leagueId),
-        getLeagueUsers(leagueId),
-        getAllPlayers(),
-        getNFLState(),
-      ]);
-      const week = parseInt(req.query.week as string, 10) || getEffectiveWeek(nflState, league);
-      if (week < 2) {
+      const { rosters, input } = await buildReportInput(leagueId, parseInt(req.query.week as string, 10) || null);
+      if (!input) {
         return res.status(400).json({ error: "No completed week to report on yet." });
       }
-
-      const matchupsByWeek: Record<number, SleeperMatchup[]> = {};
-      await Promise.all(
-        Array.from({ length: week }, (_, i) => i + 1).map(async w => {
-          matchupsByWeek[w] = await getLeagueMatchups(leagueId, w).catch(() => []);
-        }),
-      );
-
-      // Playoff weeks switch the report to the playoff edition. Seeds are the final standings (wins, then points for),
-      // the same order the bracket page uses. If Sleeper has no bracket yet, the report projects one from the seeds.
-      const playoffWeekStart = Number((league?.settings as any)?.playoff_week_start) || 15;
-      let playoffInput: ReportInput["playoff"];
-      if (week >= playoffWeekStart) {
-        const bracket: RawBracketGame[] | null = await getWinnersBracket(leagueId).catch(() => null);
-        const seedOrder = [...rosters]
-          .map(r => ({ id: r.roster_id, wins: r.settings.wins, pf: r.settings.fpts + (r.settings.fpts_decimal || 0) / 100 }))
-          .sort((a, b) => b.wins - a.wins || b.pf - a.pf)
-          .map(r => r.id);
-        playoffInput = {
-          playoffWeekStart,
-          playoffTeams: Number((league?.settings as any)?.playoff_teams) || 6,
-          bracket,
-          seedOrder,
-        };
-      }
-
-      const userMap = new Map<string, SleeperLeagueUser>();
-      users.forEach(u => userMap.set(u.user_id, u));
-      const teams: ReportTeam[] = rosters.map(r => {
-        const u = userMap.get(r.owner_id);
-        const name = u?.metadata?.team_name || u?.display_name || `Team ${r.roster_id}`;
-        return {
-          rosterId: r.roster_id,
-          name,
-          initials: getTeamInitials(name),
-          avatar: u?.avatar ? `https://sleepercdn.com/avatars/thumbs/${u.avatar}` : null,
-          playerIds: r.players || [],
-        };
-      });
-
-      const playerRecord: Record<string, ReportPlayer> = {};
-      for (const [id, p] of Object.entries(players)) {
-        playerRecord[id] = {
-          id,
-          name: `${p.first_name} ${p.last_name}`,
-          position: p.position,
-          team: p.team || "",
-          injuryStatus: p.injury_status || null,
-        };
-      }
-
-      const input: ReportInput = {
-        week,
-        season: league?.season || nflState.season,
-        leagueName: league?.name || "League",
-        rosterPositions: league?.roster_positions || [],
-        teams,
-        matchupsByWeek,
-        players: playerRecord,
-        byeTeams: BYE_WEEKS[week] || [],
-        sleeperProjections: await getLeagueProjectionPoints(league?.season || nflState.season, week, league?.scoring_settings),
-        playoff: playoffInput,
-      };
       const report = buildWeeklyReport(input);
       // All-time head to head. A failure here must not fail the report; the PDF falls back to this season.
       try {
@@ -143,6 +158,30 @@ export function registerPlayoffsRoutes(app: Express): void {
     } catch (error) {
       console.error("[Weekly Report] Failed to build report:", error);
       res.status(500).json({ error: "Failed to build the weekly report" });
+    }
+  });
+
+  // Championship outlook for the dashboard: each team's odds to reach the final and win the title once the playoffs start.
+  app.get("/api/sleeper/league/:leagueId/championship-outlook", async (req, res) => {
+    try {
+      const { leagueId } = req.params;
+      const cached = championshipCache.get(leagueId);
+      if (cached && Date.now() - cached.at < OUTLOOK_TTL) return res.json(cached.result);
+      const [league, nflState] = await Promise.all([getLeague(leagueId).catch(() => null), getNFLState()]);
+      const playoffWeekStart = Number((league?.settings as any)?.playoff_week_start) || 15;
+      let result: ChampionshipOutlook = { active: false, teams: [] };
+      if (getEffectiveWeek(nflState, league) >= playoffWeekStart) {
+        const { input } = await buildReportInput(leagueId, null);
+        result = summarizeChampionshipOutlook(
+          input ? buildWeeklyReport(input).playoff : null,
+          Number((league?.settings as any)?.playoff_teams) || 6,
+        );
+      }
+      championshipCache.set(leagueId, { at: Date.now(), result });
+      res.json(result);
+    } catch (error) {
+      console.error("[Championship outlook] Failed:", error);
+      res.status(500).json({ error: "Failed to build the championship outlook" });
     }
   });
 

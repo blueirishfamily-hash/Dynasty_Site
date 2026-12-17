@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useContractsEnabled, useLeagueRules } from "@/lib/leagueRules";
+import type { ChampionshipOutlook } from "@shared/championshipOutlook";
 
 
 interface PlayoffPredictionData {
@@ -111,6 +112,18 @@ export default function Dashboard() {
       return res.json();
     },
     enabled: !!leagueId && !!user?.userId,
+  });
+
+  // Once the playoffs start, the outlook card switches from making the playoffs to reaching the final and winning it all.
+  const { data: championship } = useQuery<ChampionshipOutlook>({
+    queryKey: ["/api/sleeper/league", leagueId, "championship-outlook"],
+    queryFn: async () => {
+      const res = await fetch(`/api/sleeper/league/${leagueId}/championship-outlook`);
+      if (!res.ok) throw new Error("Failed to fetch the championship outlook");
+      return res.json();
+    },
+    enabled: !!leagueId,
+    staleTime: 5 * 60 * 1000,
   });
 
   const { data: playoffData } = useQuery<PlayoffPredictionData>({
@@ -342,34 +355,108 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-6">
-          <Card data-testid="card-playoff-outlook">
-            <CardHeader className="pb-3">
-              <CardTitle className="font-heading text-lg">Playoff outlook</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {userStanding ? (
-                <div className="flex items-center gap-4">
-                  <div
-                    className="flex h-[104px] w-[104px] shrink-0 items-center justify-center rounded-full"
-                    style={{ background: `conic-gradient(hsl(var(--primary)) ${(myOdds ?? 0) * 3.6}deg, hsl(var(--muted)) 0)` }}
-                  >
-                    <div className="flex h-[82px] w-[82px] flex-col items-center justify-center rounded-full bg-card">
-                      <span className="font-heading text-2xl font-bold tabular-nums">{myOdds != null ? `${Math.round(myOdds)}%` : "—"}</span>
-                      <span className="text-[10px] text-muted-foreground">to make it</span>
+          {championship?.active ? (
+            <Card data-testid="card-championship-outlook">
+              <CardHeader className="pb-3">
+                <CardTitle className="font-heading text-lg">Championship outlook</CardTitle>
+                {championship.stageLabel && (
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{championship.stageLabel}</p>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {(() => {
+                  const mine = championship.teams.find((t) => t.rosterId === userStanding?.rosterId);
+                  if (championship.champion) {
+                    return (
+                      <div className="text-sm font-semibold" data-testid="text-champion">
+                        {championship.champion.name} won the title
+                      </div>
+                    );
+                  }
+                  if (!userStanding) return <Skeleton className="h-[104px] w-full" />;
+                  if (!mine) {
+                    return (
+                      <div className="text-sm space-y-1">
+                        <div className="font-semibold">
+                          {userStanding.rank <= (championship.playoffTeams ?? playoffTeams) ? "Your season is over" : "You missed the playoffs"}
+                        </div>
+                        <div className="text-xs text-muted-foreground">{userStanding.wins}-{userStanding.losses}</div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="flex items-center gap-4">
+                      <div
+                        className="flex h-[104px] w-[104px] shrink-0 items-center justify-center rounded-full"
+                        style={{ background: `conic-gradient(hsl(var(--primary)) 0deg ${mine.title * 3.6}deg, hsl(var(--primary) / 0.35) ${mine.title * 3.6}deg ${Math.max(mine.reachFinal, mine.title) * 3.6}deg, hsl(var(--muted)) ${Math.max(mine.reachFinal, mine.title) * 3.6}deg)` }}
+                      >
+                        <div className="flex h-[82px] w-[82px] flex-col items-center justify-center rounded-full bg-card">
+                          <span className="font-heading text-2xl font-bold tabular-nums" data-testid="text-title-odds">{mine.title < 1 ? "<1" : Math.round(mine.title)}%</span>
+                          <span className="text-[10px] text-muted-foreground">to win it all</span>
+                        </div>
+                      </div>
+                      <div className="text-sm space-y-1">
+                        <div className="flex items-center gap-2 text-xs" data-testid="text-reach-final">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-primary/35" />
+                          <span className="font-semibold tabular-nums">{mine.reachFinal < 1 ? "<1" : Math.round(mine.reachFinal)}%</span>
+                          <span className="text-muted-foreground">make the final</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-primary" />
+                          <span className="font-semibold tabular-nums">{mine.title < 1 ? "<1" : Math.round(mine.title)}%</span>
+                          <span className="text-muted-foreground">win the title</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          #{mine.seed} seed{mine.bye ? " · first-round bye" : ""}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+                {!championship.champion && championship.teams.length > 0 && (
+                  <div className="space-y-1 border-t pt-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Title favorites</div>
+                    {championship.teams.slice(0, 3).map((t) => (
+                      <div key={t.rosterId} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 text-sm" data-testid={`favorite-${t.rosterId}`}>
+                        <span className={`truncate ${t.rosterId === userStanding?.rosterId ? "font-semibold text-primary" : ""}`}>{t.name}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{Math.round(t.reachFinal)}% final</span>
+                        <span className="w-10 text-right font-bold tabular-nums">{t.title < 1 ? "<1" : Math.round(t.title)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <Card data-testid="card-playoff-outlook">
+              <CardHeader className="pb-3">
+                <CardTitle className="font-heading text-lg">Playoff outlook</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {userStanding ? (
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="flex h-[104px] w-[104px] shrink-0 items-center justify-center rounded-full"
+                      style={{ background: `conic-gradient(hsl(var(--primary)) ${(myOdds ?? 0) * 3.6}deg, hsl(var(--muted)) 0)` }}
+                    >
+                      <div className="flex h-[82px] w-[82px] flex-col items-center justify-center rounded-full bg-card">
+                        <span className="font-heading text-2xl font-bold tabular-nums">{myOdds != null ? `${Math.round(myOdds)}%` : "—"}</span>
+                        <span className="text-[10px] text-muted-foreground">to make it</span>
+                      </div>
+                    </div>
+                    <div className="text-sm space-y-1">
+                      <div className="font-semibold">Currently #{userStanding.rank} seed</div>
+                      <div className="text-xs text-muted-foreground">
+                        {userStanding.wins}-{userStanding.losses} · top {playoffTeams} make the playoffs
+                      </div>
                     </div>
                   </div>
-                  <div className="text-sm space-y-1">
-                    <div className="font-semibold">Currently #{userStanding.rank} seed</div>
-                    <div className="text-xs text-muted-foreground">
-                      {userStanding.wins}-{userStanding.losses} · top {playoffTeams} make the playoffs
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <Skeleton className="h-[104px] w-full" />
-              )}
-            </CardContent>
-          </Card>
+                ) : (
+                  <Skeleton className="h-[104px] w-full" />
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <Card data-testid="card-playoff-picture">
             <CardHeader className="pb-3">
