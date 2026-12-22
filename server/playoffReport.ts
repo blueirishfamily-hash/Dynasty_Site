@@ -152,13 +152,17 @@ export function buildPlayoffSection(ctx: PlayoffContext): PlayoffSection {
     strengths.set(rid, { mean: p.mean, variance: p.variance });
   }
 
-  // Byes: a team that is slotted straight into a later round.
-  const byeIds = [...new Set(main.filter(g => g.round > 1).flatMap(g => [g.a, g.b]).filter((x): x is number => x != null))];
+  // Byes: a team that is slotted straight into a later round. Round 1 winners fill those rounds too, so leave them out.
+  const playedRound1 = new Set(main.filter(g => g.round === 1).flatMap(g => [g.a, g.b]));
+  const byeIds = [...new Set(main.filter(g => g.round > 1).flatMap(g => [g.a, g.b]).filter((x): x is number => x != null && !playedRound1.has(x)))];
   const byes = byeIds.filter(rid => rosterIds.has(rid)).map(team).sort((x, y) => x.seed - y.seed);
 
   // ─── Title odds ────────────────────────────────────────────────────────────
   const base = simulateBracket(main, strengths, { sims: SIMS });
-  const prev = roundNo > 1 ? simulateBracket(main, strengths, { sims: SIMS, knownThroughRound: roundNo - 2 }) : null;
+  // For "before last round", empty the slots that round's winners already fill, or they would stay decided.
+  const unplayed = (from: number | null) => from != null && (byId.get(from)?.round ?? 0) > roundNo - 2;
+  const before = main.map(g => ({ ...g, a: unplayed(g.aFrom) ? null : g.a, b: unplayed(g.bFrom) ? null : g.b }));
+  const prev = roundNo > 1 ? simulateBracket(before, strengths, { sims: SIMS, knownThroughRound: roundNo - 2 }) : null;
   const reachAt = (rid: number, round: number) => {
     const arr = base.reach.get(rid);
     if (!arr) return 0;

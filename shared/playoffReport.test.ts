@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   oddsText,
-  parseBracket,
+  fillBracketResults, parseBracket,
   playoffStage,
   projectBracket,
   simulateBracket,
@@ -140,5 +140,24 @@ describe("oddsText", () => {
     expect(oddsText(0.31)).toBe("31%");
     expect(oddsText(1)).toBe("100%");
     expect(oddsText(0)).toBe("0%");
+  });
+});
+
+describe("fillBracketResults", () => {
+  const raw = [
+    { r: 1, m: 1, t1: 3, t2: 4, w: null, l: null },
+    { r: 2, m: 2, t1: 1, t2: null, w: null, l: null, t2_from: { w: 1 } },
+  ];
+  const seeds = new Map([[1, 1], [3, 2], [4, 3]]);
+  const points = { 15: new Map([[3, 90], [4, 100]]), 16: new Map([[1, 0], [4, 0]]) };
+
+  it("decides a scored round Sleeper has not posted, and moves the winner on", () => {
+    const [first, second] = fillBracketResults(raw, points, 15, 15, seeds);
+    expect([first.w, first.l]).toEqual([4, 3]);
+    expect([second.t2, second.w]).toEqual([4, null]);
+  });
+
+  it("leaves a week that is not finished alone", () => {
+    expect(fillBracketResults(raw, points, 15, 14, seeds)[0].w).toBeNull();
   });
 });

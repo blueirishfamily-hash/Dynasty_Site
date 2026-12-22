@@ -28,7 +28,7 @@ import { getLeagueProjectionPoints } from "../sleeperProjections";
 import { summarizeChampionshipOutlook, type ChampionshipOutlook } from "../../shared/championshipOutlook";
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
-import type { RawBracketGame } from "../../shared/playoffReport";
+import { fillBracketResults, type RawBracketGame } from "../../shared/playoffReport";
 import { simulateOutlook, type OutlookResult, type OutlookSchedule, type WeeklyRecord } from "../playoffOutlook";
 import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenarios";
 
@@ -75,7 +75,16 @@ async function buildReportInput(
     playoffInput = {
       playoffWeekStart,
       playoffTeams: Number((league?.settings as any)?.playoff_teams) || 6,
-      bracket,
+      bracket: bracket && fillBracketResults(
+        bracket,
+        Object.fromEntries(
+          Object.entries(matchupsByWeek).map(([w, ms]) => [w, new Map(ms.map(m => [m.roster_id, (m as any).custom_points ?? m.points ?? 0]))]),
+        ),
+        playoffWeekStart,
+        // Never count the report week itself or a week Sleeper has not finished scoring.
+        Math.min(week - 1, Number((league?.settings as any)?.last_scored_leg) || Number(nflState.week) - 1),
+        new Map(seedOrder.map((id, i) => [id, i + 1])),
+      ),
       seedOrder,
     };
   }

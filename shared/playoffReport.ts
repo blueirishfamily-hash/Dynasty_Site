@@ -156,6 +156,41 @@ export interface ParsedBracket {
 }
 
 /**
+ * Fills in winners Sleeper has not posted yet. Its bracket can still show a finished round as unplayed for a
+ * while after the scores are final, which would leave the next round with no matchups. Only rounds played by
+ * `lastScoredWeek` are decided, from that week's scores (one week per round). A tie goes to the higher seed.
+ */
+export function fillBracketResults(
+  raw: RawBracketGame[],
+  pointsByWeek: Record<number, Map<number, number>>,
+  playoffWeekStart: number,
+  lastScoredWeek: number,
+  seedByRoster: Map<number, number>,
+): RawBracketGame[] {
+  const games = raw.map(g => ({ ...g })).sort((x, y) => x.r - y.r || x.m - y.m);
+  const byId = new Map(games.map(g => [g.m, g]));
+  const sideOf = (fixed: number | null, from?: { w?: number; l?: number }): number | null => {
+    if (fixed != null) return fixed;
+    if (from?.w !== undefined) return byId.get(from.w)?.w ?? null;
+    if (from?.l !== undefined) return byId.get(from.l)?.l ?? null;
+    return null;
+  };
+  for (const g of games) {
+    g.t1 = sideOf(g.t1, g.t1_from);
+    g.t2 = sideOf(g.t2, g.t2_from);
+    const week = playoffWeekStart + g.r - 1;
+    if (g.w != null || g.t1 == null || g.t2 == null || week > lastScoredWeek) continue;
+    const p1 = pointsByWeek[week]?.get(g.t1);
+    const p2 = pointsByWeek[week]?.get(g.t2);
+    if (p1 === undefined || p2 === undefined || (p1 === 0 && p2 === 0)) continue;
+    const firstWins = p1 !== p2 ? p1 > p2 : (seedByRoster.get(g.t1) ?? 99) < (seedByRoster.get(g.t2) ?? 99);
+    g.w = firstWins ? g.t1 : g.t2;
+    g.l = firstWins ? g.t2 : g.t1;
+  }
+  return games;
+}
+
+/**
  * Splits Sleeper's winners bracket into the title bracket and the third place game. Placement games
  * (5th, 7th) and games fed by losers are left out. A 7th place game that Sleeper does not tag is spotted
  * the same way the bracket page does: both teams are the two worst round 1 losers.
