@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Zap, Search, ArrowRight } from "lucide-react";
+import { Search, ArrowRight } from "lucide-react";
 
 interface LeagueConnectProps {
   onConnect?: (leagueId: string, username: string) => void;
@@ -30,9 +30,7 @@ export default function LeagueConnect({ onConnect }: LeagueConnectProps) {
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <div className="w-16 h-16 rounded-xl bg-primary flex items-center justify-center mx-auto mb-4">
-            <Zap className="w-8 h-8 text-primary-foreground" />
-          </div>
+          <img src="/logo.svg" alt="" className="w-20 h-20 mx-auto mb-4" />
           <CardTitle className="font-heading text-2xl">Dynasty Command</CardTitle>
           <CardDescription>
             Connect your Sleeper account to manage your dynasty league

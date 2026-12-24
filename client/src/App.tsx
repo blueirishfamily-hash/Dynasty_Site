@@ -221,7 +221,7 @@ function AppContent() {
         commissioner={isCommissioner && user?.userId ? { sleeperUserId: user.userId, label: userTeam?.name } : null}
       />
       <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-        <div className="flex h-screen w-full overflow-hidden">
+        <div className="flex h-dvh w-full overflow-hidden">
           <AppSidebar
             leagueName={league?.name || "Dynasty League"}
             draftPicks={userDraftPicks}
