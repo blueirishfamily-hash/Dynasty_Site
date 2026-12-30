@@ -28,6 +28,7 @@ import { getLeagueProjectionPoints } from "../sleeperProjections";
 import { summarizeChampionshipOutlook, type ChampionshipOutlook } from "../../shared/championshipOutlook";
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
+import { championshipHistory } from "../../shared/championshipHistory";
 import { fillBracketResults, type RawBracketGame } from "../../shared/playoffReport";
 import { simulateOutlook, type OutlookResult, type OutlookSchedule, type WeeklyRecord } from "../playoffOutlook";
 import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenarios";
@@ -158,6 +159,18 @@ export function registerPlayoffsRoutes(app: Express): void {
               .sort((a, b) => Number(b.season) - Number(a.season))
               .slice(0, 3)
               .map(s => ({ season: s.season, name: nameOf.get(s.championId as string) ?? "Unknown" }));
+          }
+          const title = report.playoff?.championship ? report.playoff.games[0] : undefined;
+          if (report.playoff?.championship && title) {
+            const side = (t: typeof title.a) => ({
+              franchiseId: rosterToFranchise.get(t.rosterId) ?? `roster-${t.rosterId}`,
+              name: t.name,
+              seed: t.seed,
+              projected: t.projected,
+            });
+            const extra = championshipHistory(history, { season: report.season, week: report.week, a: side(title.a), b: side(title.b) });
+            report.playoff.championship.stakes = extra.stakes;
+            report.playoff.championship.records = extra.records;
           }
         }
       } catch (error) {

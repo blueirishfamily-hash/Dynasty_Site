@@ -89,7 +89,46 @@ export interface PlayoffRecap {
   avgMargin: number;
 }
 
+/** One finalist's regular season, for the "season side by side" table. */
+export interface RoadSide {
+  name: string;
+  /** Regular season only. */
+  record: string;
+  pointsFor: number;
+  average: number;
+  best: { points: number; week: number } | null;
+  /** Biggest losing margin; null when the team never lost. */
+  worstLoss: { margin: number; week: number } | null;
+  semifinal: number | null;
+}
+
+/** Extra content for the championship edition. Teams "a" and "b" are the title game's two sides. */
+export interface ChampionshipSection {
+  road: [RoadSide, RoadSide];
+  /** The questionable, doubtful or out starter whose absence moves the odds most. */
+  injury: {
+    name: string;
+    pos: string;
+    team: string;
+    status: string;
+    backupPoints: number;
+    /** That team's chance to win now and without him, 0-1. */
+    now: number;
+    without: number;
+  } | null;
+  /** The position where the underdog out-projects the favorite by the most. */
+  edge: { team: string; pos: string; theirs: number; others: number; otherTeam: string } | null;
+  /** The underdog's best projected healthy reserve. */
+  bench: { name: string; pos: string; team: string; points: number } | null;
+  margin: number;
+  /** What a win would mean for each side. Empty when league history could not be loaded. */
+  stakes: Array<{ team: string; headline: string; detail: string }>;
+  records: Array<{ label: string; title: string; detail: string; value: string }>;
+}
+
 export interface PlayoffSection {
+  /** Present for the title game only. */
+  championship?: ChampionshipSection | null;
   kind: PlayoffStageKind;
   /** 1-based bracket round being previewed, and how many rounds the bracket has. */
   roundNo: number;

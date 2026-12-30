@@ -15,7 +15,7 @@ import {
   type PlayoffOddsRow,
   type PlayoffRecap,
   type PlayoffResultRow,
-  type PlayoffSection,
+  type ChampionshipSection, RoadSide, PlayoffSection,
   type PlayoffStageKind,
   type PlayoffStageTrack,
   type PlayoffTeam,
@@ -119,6 +119,10 @@ export interface PlayoffContext {
   bestLineup: (m: SleeperMatchup) => number;
   /** Number of the team's starters tagged out or doubtful in the latest completed week. */
   injuredStarters: (rosterId: number) => number;
+  /** Projection of the best lineup with one player unavailable. Title game only. */
+  projectionWithout?: (rosterId: number, playerId: string) => ProjectionDetail;
+  /** Projected players outside the best lineup, best first. Title game only. */
+  reserves?: (rosterId: number) => Array<{ id: string; points: number }>;
 }
 
 const SIMS = 10000;
@@ -347,6 +351,8 @@ export function buildPlayoffSection(ctx: PlayoffContext): PlayoffSection {
       .forEach(r => eliminated.push({ team: r.loser, line: `Lost ${r.winner.points.toFixed(1)} to ${r.loser.points.toFixed(1)} against ${r.winner.name}.` }));
   }
 
+  const championship = kind === "final" && games[0] ? championshipFor(ctx, games[0], strengths, recap) : null;
+
   // ─── Bracket picture ───────────────────────────────────────────────────────
   const possibleSeeds = (g: BracketGame): number[] => {
     const side = (fixed: number | null, from: number | null): number[] => {
@@ -402,8 +408,107 @@ export function buildPlayoffSection(ctx: PlayoffContext): PlayoffSection {
     storylines,
     intro,
     pastChampions: [],
+    championship,
     simulations: SIMS,
     bracket,
+  };
+}
+
+// ─── Championship ───────────────────────────────────────────────────────────
+
+const WATCH_STATUSES = ["Questionable", "Doubtful", "Out"];
+const UNAVAILABLE = ["Out", "IR", "PUP", "Sus", "NFI", "COV", "Injured Reserve"];
+
+function roadSide(ctx: PlayoffContext, rid: number, semifinal: number | null): RoadSide {
+  let w = 0, l = 0, t = 0, pf = 0;
+  let best: RoadSide["best"] = null;
+  let worstLoss: RoadSide["worstLoss"] = null;
+  for (let week = 1; week < ctx.input.playoffWeekStart; week++) {
+    const list = ctx.matchupsByWeek[week] || [];
+    const mine = list.find(m => m.roster_id === rid);
+    if (!mine || mine.matchup_id == null) continue;
+    const opp = list.find(m => m.matchup_id === mine.matchup_id && m.roster_id !== rid);
+    if (!opp) continue;
+    const a = mine.points || 0;
+    const b = opp.points || 0;
+    if (a === 0 && b === 0) continue;
+    pf += a;
+    if (a > b) w++;
+    else if (a < b) {
+      l++;
+      if (!worstLoss || b - a > worstLoss.margin) worstLoss = { margin: round2(b - a), week };
+    } else t++;
+    if (!best || a > best.points) best = { points: round2(a), week };
+  }
+  const games = w + l + t;
+  return {
+    name: ctx.teamRef(rid).name,
+    record: recText({ w, l, t }),
+    pointsFor: round1(pf),
+    average: games ? round1(pf / games) : 0,
+    best,
+    worstLoss,
+    semifinal,
+  };
+}
+
+function championshipFor(
+  ctx: PlayoffContext,
+  game: PlayoffGameCard,
+  strengths: Map<number, SimStrength>,
+  recap: PlayoffRecap | null,
+): ChampionshipSection {
+  const sides = [game.a, game.b];
+  const semi = (rid: number) => recap?.results.find(r => r.winner.rosterId === rid)?.winner.points ?? null;
+  const favA = game.probA >= 0.5;
+  const fav = favA ? game.a : game.b;
+  const dog = favA ? game.b : game.a;
+
+  // Injury watch: rerun the win odds without each tagged starter and keep the biggest drop.
+  let injury: ChampionshipSection["injury"] = null;
+  if (ctx.projectionWithout) {
+    sides.forEach((s, i) => {
+      const full = ctx.projection(s.rosterId);
+      const other = strengths.get(sides[1 - i].rosterId);
+      const starting = new Set(full.slots.map(x => x.id));
+      for (const sl of full.slots) {
+        const p = ctx.players[sl.id];
+        if (!p?.injuryStatus || !WATCH_STATUSES.includes(p.injuryStatus) || sl.points <= 0) continue;
+        const out = ctx.projectionWithout!(s.rosterId, sl.id);
+        const backup = out.slots.filter(x => !starting.has(x.id)).reduce((t, x) => t + x.points, 0);
+        const now = gameWinProb(strengths.get(s.rosterId), other);
+        const without = gameWinProb({ mean: out.mean, variance: out.variance }, other);
+        if (!injury || now - without > injury.now - injury.without) {
+          injury = { name: p.name, pos: p.position, team: s.name, status: p.injuryStatus, backupPoints: round1(backup), now, without };
+        }
+      }
+    });
+  }
+
+  let edge: ChampionshipSection["edge"] = null;
+  for (const row of game.positions ?? []) {
+    const theirs = favA ? row.b : row.a;
+    const others = favA ? row.a : row.b;
+    if (theirs > others && (!edge || theirs - others > edge.theirs - edge.others)) {
+      edge = { team: dog.name, pos: row.pos, theirs, others, otherTeam: fav.name };
+    }
+  }
+
+  const reserve = (ctx.reserves?.(dog.rosterId) ?? []).find(r => {
+    const status = ctx.players[r.id]?.injuryStatus;
+    return r.points > 0 && !(status && (UNAVAILABLE.includes(status) || status === "Doubtful"));
+  });
+
+  return {
+    road: [roadSide(ctx, game.a.rosterId, semi(game.a.rosterId)), roadSide(ctx, game.b.rosterId, semi(game.b.rosterId))],
+    injury,
+    edge,
+    bench: reserve
+      ? { name: ctx.players[reserve.id]?.name ?? reserve.id, pos: ctx.players[reserve.id]?.position ?? "", team: dog.name, points: round1(reserve.points) }
+      : null,
+    margin: round1(Math.abs(game.a.projected - game.b.projected)),
+    stakes: [],
+    records: [],
   };
 }
 

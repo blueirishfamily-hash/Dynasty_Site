@@ -62,6 +62,18 @@ describe("simulateOutlook", () => {
     }
   });
 
+  it("flags teams that cannot reach the 1 seed even by winning out", () => {
+    // Team 1 has 9 wins now. Team 2 can reach 12, team 6 can reach 10, team 7 only 9 (a tie), team 9 only 8.
+    const r = simulateOutlook(makeInput());
+    const can = (id: number) => r.teams.find((t) => t.rosterId === id)!.canBeOneSeed;
+    expect(can(1)).toBe(true);
+    expect(can(2)).toBe(true);
+    expect(can(6)).toBe(true);
+    expect(can(7)).toBe(true);
+    expect(can(9)).toBe(false);
+    expect(can(12)).toBe(false);
+  });
+
   it("gives the same numbers every time for the same input", () => {
     const a = simulateOutlook(makeInput());
     const b = simulateOutlook(makeInput());

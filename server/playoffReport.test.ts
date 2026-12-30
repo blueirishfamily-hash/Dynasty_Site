@@ -134,6 +134,11 @@ describe("playoff edition of the weekly report", () => {
     expect(p.games.map(g => g.tag)).toEqual(["TITLE GAME | 1 v 3"]);
     expect(p.games[0].positions?.map(x => x.pos)).toEqual(["QB", "RB"]);
     expect(p.thirdPlace?.tag).toBe("THIRD PLACE GAME | 2 v 5");
+    const c = p.championship!;
+    expect(c.road.map(r => r.name)).toEqual(["Team 1", "Team 3"]);
+    expect(c.road[0].record).toBe("14-0");
+    expect(c.road.map(r => r.semifinal)).toEqual([140, 150]);
+    expect(c.injury).toBeNull();
     expect(p.eliminated).toHaveLength(0); // semifinal losers play for third, so their seasons are not over
     expect(p.odds.map(o => o.team.seed).sort()).toEqual([1, 3]);
     expect(p.odds[0].title + p.odds[1].title).toBeCloseTo(100, 4);

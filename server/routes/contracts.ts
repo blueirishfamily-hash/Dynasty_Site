@@ -643,8 +643,14 @@ export function registerContractsRoutes(app: Express): void {
         if (limit !== null) {
           // The extension starts next season, so count the contracts the roster will have then: seasons from
           // the extension year on. The player being extended is left out because the extension replaces his deal.
+          // Only players still on the Sleeper roster count (the Hub's team limits show the same). A contract row
+          // left behind by a player who was dropped or traded must not use up a slot. If the roster cannot be
+          // read, fall back to counting every row.
+          const sleeperRoster = (await getLeagueRosters(leagueId).catch(() => [] as SleeperRoster[])).find(r => r.roster_id === rosterId);
+          const onRoster = sleeperRoster ? new Set((sleeperRoster.players ?? []).map(String)) : null;
           const rosterContracts = playerContracts.filter(
-            c => c.rosterId === rosterId && c.isRookieContract !== 1 && c.playerId !== playerId,
+            c => c.rosterId === rosterId && c.isRookieContract !== 1 && c.playerId !== playerId &&
+              (!onRoster || onRoster.has(String(c.playerId))),
           );
           let bucketCount = 0;
           for (const c of rosterContracts) {
@@ -1064,6 +1070,14 @@ export function registerContractsRoutes(app: Express): void {
       }
 
       const franchiseTagYear = (contract as any).franchiseTagYear;
+      // A tag covers a later season. Once that season has started the tag is part of the contract and cannot be undone.
+      const leagueNow = await getLeague(leagueId).catch(() => null);
+      const seasonNow = parseInt(leagueNow?.season ?? "", 10);
+      if (franchiseTagYear != null && Number.isFinite(seasonNow) && franchiseTagYear <= seasonNow) {
+        return res.status(400).json({
+          error: `This tag covers the ${franchiseTagYear} season, which has already started, so it can no longer be undone.`,
+        });
+      }
       const salaries: Record<string, number> = (() => {
         try {
           const raw = typeof (contract as any).salaries === "string"

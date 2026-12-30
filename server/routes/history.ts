@@ -4,6 +4,7 @@ import type { Express } from "express";
 import { rulesForSleeperLeague } from "../leagueRules";
 import { storage } from "../storage";
 import { loadLeagueHistory } from "../loadLeagueHistory";
+import { isRookieInSeason } from "../rookieExperience";
 import {
   getLeague,
   getLeagueRosters,
@@ -560,13 +561,9 @@ export function registerHistoryRoutes(app: Express): void {
 
       const allRookieTeam: Array<{ slot: string; playerId: string; playerName: string; position: string; totalPoints: number; gamesStarted: number; teamName: string }> = [];
       const usedRookies = new Set<string>();
-      const isRookie = (pid: string) => {
-        const p = players[pid];
-        const exp = p?.years_exp;
-        if (exp === undefined || exp === null) return false;
-        const n = typeof exp === "string" ? parseInt(exp, 10) : exp;
-        return n === 1;
-      };
+      // Season these matchups belong to (the previous league when the current one has no scores yet)
+      const scoredSeason = matchupLeagueId === leagueId ? Number(league?.season) : Number(league?.season) - 1;
+      const isRookie = (pid: string) => isRookieInSeason(players[pid]?.years_exp, scoredSeason, nflState?.season ?? league?.season);
       allLeagueSlotOrder.forEach((slot: string) => {
         const positions = slotToPlayerPositions[slot] || [slot];
         const candidates = Array.from(playerAvgAsStarter.entries())
@@ -973,6 +970,7 @@ export function registerHistoryRoutes(app: Express): void {
 
       // Fetch players once (shared across all seasons)
       const players = await getAllPlayers().catch(() => ({} as Record<string, any>));
+      const currentNflSeason = (await getNFLState().catch(() => null))?.season ?? new Date().getFullYear();
 
       for (const { leagueId: lid, season } of leagueIdsFromThisYear) {
         try {
@@ -1092,13 +1090,7 @@ export function registerHistoryRoutes(app: Express): void {
           });
 
           // ── All-Rookie Team ──────────────────────────────────────────────────
-          const isRookieLocal = (pid: string) => {
-            const p = (players as any)[pid];
-            const exp = p?.years_exp;
-            if (exp === undefined || exp === null) return false;
-            const n = typeof exp === "string" ? parseInt(exp, 10) : exp;
-            return n === 1;
-          };
+          const isRookieLocal = (pid: string) => isRookieInSeason((players as any)[pid]?.years_exp, season, currentNflSeason);
           const usedRookies = new Set<string>();
           allLeagueSlotOrder.forEach((slot: string) => {
             const positions = slotToPlayerPositions[slot] || [slot];

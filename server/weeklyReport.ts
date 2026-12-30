@@ -451,9 +451,9 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
 
   // ─── Preview (week) ─────────────────────────────────────────────────────────
   const byeSet = new Set(byeTeams);
-  const projectionFor = (rosterId: number) => {
+  const candidatesFor = (rosterId: number): Candidate[] => {
     const roster = teamByRoster.get(rosterId);
-    const candidates: Candidate[] = (roster?.playerIds || []).map(pid => {
+    return (roster?.playerIds || []).map(pid => {
       const p = players[pid];
       const injured = !!p?.injuryStatus && INACTIVE_STATUSES.includes(p.injuryStatus);
       const onBye = !!p?.team && byeSet.has(p.team);
@@ -468,8 +468,9 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
         variance: fromSleeper != null && fromSleeper === 0 ? 0 : proj.stdDev ** 2,
       };
     });
-    return optimalLineup(candidates, rosterPositions);
   };
+  const projectionFor = (rosterId: number, without?: string) =>
+    optimalLineup(candidatesFor(rosterId).filter(c => c.id !== without), rosterPositions);
 
   // Playoff weeks: only the title-bracket games (and the third place game) are previewed, higher seed on the left.
   const resolvedPlayoff = input.playoff ? resolvePlayoff(input.playoff, week) : null;
@@ -622,6 +623,17 @@ export function buildWeeklyReport(input: ReportInput): ReportData {
       projection: (rid): ProjectionDetail => {
         const p = projectionFor(rid);
         return { mean: p.total, total: p.total, variance: p.variance, slots: p.slots };
+      },
+      projectionWithout: (rid, pid): ProjectionDetail => {
+        const p = projectionFor(rid, pid);
+        return { mean: p.total, total: p.total, variance: p.variance, slots: p.slots };
+      },
+      reserves: rid => {
+        const starting = new Set(projectionFor(rid).slots.map(s => s.id));
+        return candidatesFor(rid)
+          .filter(c => !starting.has(c.id))
+          .sort((a, b) => b.points - a.points)
+          .map(c => ({ id: c.id, points: c.points }));
       },
       matchupsByWeek,
       players,

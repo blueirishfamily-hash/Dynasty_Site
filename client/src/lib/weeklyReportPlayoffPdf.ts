@@ -2,14 +2,15 @@
  * Playoff edition pages for the weekly report PDF.
  *
  * Round 1: 2 pages (the games, then the path to the title). Semifinals: 3 pages (the games, a round 1 recap,
- * the path to the title). Championship: 2 pages (the title game, then a semifinal recap).
+ * the path to the title). Championship: 3 pages, drawn by weeklyReportChampionshipPdf.ts.
  *
  * This file imports the drawing toolkit from weeklyReportPdf.ts, which imports this file back. Nothing here
  * touches those imports while the modules load, only when a page is drawn, so the cycle is safe.
  */
 import type { PreviewMatchup, ReportData } from "@shared/weeklyReport";
 import { oddsText, type PlayoffGameCard, type PlayoffResultRow, type PlayoffSection, type PlayoffStageKind } from "@shared/playoffReport";
-import { Canvas, COLORS, CONTENT_W, MARGIN, PAGE_H, PAGE_W, fmt, h2hSeries, type RGB } from "./weeklyReportPdf";
+import { Canvas, COLORS, CONTENT_W, MARGIN, PAGE_H, PAGE_W, fmt, type RGB } from "./weeklyReportPdf";
+import { drawChampionshipEdition } from "./weeklyReportChampionshipPdf";
 
 const CARD: RGB = [10, 15, 24];
 const DIM_GREEN: RGB = [15, 107, 77];
@@ -713,100 +714,6 @@ function semisPageThree(c: Canvas, report: ReportData, p: PlayoffSection, no: nu
   footer(c, report, no, total);
 }
 
-// ─── Championship ───────────────────────────────────────────────────────────
-
-function finalPageOne(c: Canvas, report: ReportData, p: PlayoffSection, no: number, total: number) {
-  const accent = accentFor(p.kind);
-  let y = frame(c, report, p, no === 1);
-  y = tracker(c, p, y);
-  const g = p.games[0];
-  const fav = g ? (g.probA >= 0.5 ? g.probA : 1 - g.probA) : 0;
-  y = hero(c, y, accent, p.stageLabel, "FOR ALL THE MARBLES.", p.intro, [
-    { value: "2", label: "TEAMS LEFT", color: COLORS.text },
-    { value: g ? oddsText(fav) : "-", label: "FAVORITE WINS", color: COLORS.green },
-    { value: g ? fmt(Math.abs(g.a.projected - g.b.projected)) : "-", label: "PROJ. MARGIN", color: COLORS.text },
-    { value: String(p.pastChampions.length), label: "PAST CHAMPIONS", color: COLORS.amber },
-  ]);
-  if (g) {
-    y += gameCard(c, report, g, MARGIN, y, CONTENT_W, "WINNER TAKES THE TITLE", accent);
-    const m = previewFor(report, g);
-    const h = m?.history;
-    if (h && h.meetings > 0) {
-      const flipped = !!m && m.a.rosterId !== g.a.rosterId;
-      const aWins = flipped ? h.bWins : h.aWins;
-      const bWins = flipped ? h.aWins : h.bWins;
-      const streak = flipped ? -h.streak : h.streak;
-      const tiles = [
-        { label: "ALL-TIME SERIES", value: aWins === bWins ? `TIED ${aWins}-${bWins}` : `${(aWins > bWins ? g.a.name : g.b.name).toUpperCase()} LEAD ${Math.max(aWins, bWins)}-${Math.min(aWins, bWins)}`, sub: `${h.meetings} meetings` },
-        {
-          label: "CURRENT STREAK",
-          value: streak === 0 ? "NONE" : `${(streak > 0 ? g.a.name : g.b.name).toUpperCase()} W${Math.abs(streak)}`,
-          sub: h.last ? `Last: ${h.last.season} Wk ${h.last.week}` : "",
-        },
-      ];
-      const tw = (CONTENT_W - 12) / tiles.length;
-      tiles.forEach((t, i) => {
-        const x = MARGIN + i * (tw + 12);
-        c.box(x, y, tw, 38, COLORS.line, CARD);
-        c.text(t.label, x + 10, y + 12, { size: 6, bold: true, color: COLORS.mid, spacing: 1 });
-        c.text(c.fit(t.value, tw - 20, 12, true, "display"), x + 10, y + 26, { size: 12, bold: true, font: "display", color: COLORS.amber });
-        c.text(c.fit(t.sub, tw - 20, 6.5), x + 10, y + 34, { size: 6.5, color: COLORS.mid });
-      });
-      y += 58;
-    }
-    void h2hSeries;
-
-    if (g.positions?.length) {
-      y += 10;
-      sectionIn(c, "Position by position | projected points", MARGIN, y, CONTENT_W);
-      y += 14;
-      const mid = MARGIN + CONTENT_W / 2;
-      const half = CONTENT_W / 2 - 60;
-      const mx = Math.max(10, ...g.positions.flatMap(r => [r.a, r.b]));
-      g.positions.forEach((r, i) => {
-        const ry = y + i * 16;
-        const aWin = r.a >= r.b;
-        const aw = (half * r.a) / mx;
-        const bw = (half * r.b) / mx;
-        c.fillRect(mid - 24 - aw, ry + 3, aw, 6, aWin ? COLORS.green : SLATE);
-        c.fillRect(mid + 24, ry + 3, bw, 6, aWin ? SLATE : COLORS.green);
-        c.text(r.pos, mid, ry + 9, { size: 7, bold: true, color: COLORS.mid, align: "center" });
-        c.text(fmt(r.a), mid - 28 - aw, ry + 9, { size: 7.5, bold: true, color: aWin ? COLORS.green : COLORS.mid, align: "right" });
-        c.text(fmt(r.b), mid + 28 + bw, ry + 9, { size: 7.5, bold: true, color: aWin ? COLORS.mid : COLORS.green });
-      });
-      y += g.positions.length * 16 + 4;
-      c.text(g.a.name.toUpperCase(), MARGIN, y + 8, { size: 6.5, bold: true, color: COLORS.mid, spacing: 1 });
-      rtext(c, g.b.name.toUpperCase(), MARGIN + CONTENT_W, y + 8, { size: 6.5, bold: true, color: COLORS.mid, spacing: 1 });
-      y += 32;
-    }
-  }
-
-  const colW = (CONTENT_W - 18) / 2;
-  const top = y;
-  if (p.thirdPlace) {
-    const t = p.thirdPlace;
-    const fav = t.probA >= 0.5 ? t.a : t.b;
-    sectionIn(c, "Third place game", MARGIN, top, colW);
-    c.box(MARGIN, top + 8, colW, 66, COLORS.line, CARD);
-    c.text(c.fit(t.a.name.toUpperCase(), colW - 60, 9, true, "display"), MARGIN + 10, top + 24, { size: 9, bold: true, font: "display" });
-    c.text(fmt(t.a.projected), MARGIN + colW - 10, top + 25, { size: 12, bold: true, font: "display", align: "right", color: t.probA >= 0.5 ? COLORS.green : COLORS.mid });
-    c.text(c.fit(t.b.name.toUpperCase(), colW - 60, 9, true, "display"), MARGIN + 10, top + 42, { size: 9, bold: true, font: "display" });
-    c.text(fmt(t.b.projected), MARGIN + colW - 10, top + 43, { size: 12, bold: true, font: "display", align: "right", color: t.probA >= 0.5 ? COLORS.mid : COLORS.green });
-    c.text(`${fav.name} are a ${oddsText(Math.max(t.probA, 1 - t.probA))} favorite.`, MARGIN + 10, top + 62, { size: 7, color: COLORS.mid });
-  }
-  if (p.pastChampions.length) {
-    const rx = MARGIN + colW + 18;
-    sectionIn(c, "Past champions", rx, top, colW);
-    p.pastChampions.forEach((ch, i) => {
-      const ry = top + 8 + i * 22;
-      c.rule(rx, rx + colW, ry, COLORS.rowLine, 0.5);
-      c.text(ch.season, rx, ry + 15, { size: 11, bold: true, font: "display", color: COLORS.amber });
-      c.text(c.fit(ch.name, colW - 50, 8.5, true), rx + 44, ry + 14, { size: 8.5, bold: true });
-    });
-  }
-  footer(c, report, no, total);
-}
-
 // ─── Entry point ────────────────────────────────────────────────────────────
 
 /** Draws the playoff edition for the section's round. */
@@ -818,13 +725,12 @@ export function drawPlayoffEdition(c: Canvas, report: ReportData, p: PlayoffSect
     semisPageOne(c, report, p, 1, 3);
     recapPage(c, report, p, "ROUND 1 RECAP", 2, 3);
     semisPageThree(c, report, p, 3, 3);
-  } else {
-    finalPageOne(c, report, p, 1, 2);
-    recapPage(c, report, p, "SEMIFINAL RECAP", 2, 2);
+  } else if (p.championship && p.games.length) {
+    drawChampionshipEdition(c, report, p);
   }
 }
 
 /** Total pages in the playoff edition for a section (for tests and callers). */
 export function playoffPageCount(p: PlayoffSection): number {
-  return p.kind === "semis" ? 3 : 2;
+  return p.kind === "round1" ? 2 : 3;
 }
