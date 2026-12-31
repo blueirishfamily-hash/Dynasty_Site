@@ -35,4 +35,10 @@ describe("championship history", () => {
     expect(out.records[0].title).toContain("Old Ys");
     expect(out.records[2].detail).toContain("the most in league history");
   });
+
+  it("leaves out the season wins record when one more win cannot reach it", () => {
+    const long = { ...history, games: [...history.games, ...[1, 2, 3, 4].map(w => game("2025", w, "y", "x", 100, 90))] } as LeagueHistory;
+    const res = championshipHistory(long, { season: "2026", week: 17, a: side("x", "Xs", 130), b: side("y", "Ys", 110) });
+    expect(res.records.map(r => r.label)).not.toContain("MOST WINS IN A SEASON");
+  });
 });

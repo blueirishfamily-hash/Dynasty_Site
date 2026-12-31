@@ -102,6 +102,38 @@ export interface RoadSide {
   semifinal: number | null;
 }
 
+/** An add (with any drop made with it) that left a finalist better off. */
+export interface JourneyMove {
+  week: number;
+  added: string;
+  dropped: string | null;
+  /** Starting lineup points from the new player, minus the dropped player's points in those weeks. */
+  gain: number;
+  starts: number;
+}
+
+/** One finalist's regular season week by week. Every list has one entry per week. */
+export interface JourneySide {
+  name: string;
+  average: number;
+  scores: number[];
+  /** Running total of points above the league average. */
+  vsAverage: number[];
+  results: Array<"W" | "L" | "T" | "-">;
+  ranks: number[];
+  /** Percent chance, as of each week, to make the playoffs and to win the title. */
+  playoffs: number[];
+  title: number[];
+  moves: JourneyMove[];
+}
+
+export interface ChampionshipJourney {
+  weeks: number[];
+  teamCount: number;
+  sides: [JourneySide, JourneySide];
+  turningPoints: Array<{ week: number; title: string; detail: string }>;
+}
+
 /** Extra content for the championship edition. Teams "a" and "b" are the title game's two sides. */
 export interface ChampionshipSection {
   road: [RoadSide, RoadSide];
@@ -124,6 +156,8 @@ export interface ChampionshipSection {
   /** What a win would mean for each side. Empty when league history could not be loaded. */
   stakes: Array<{ team: string; headline: string; detail: string }>;
   records: Array<{ label: string; title: string; detail: string; value: string }>;
+  /** The season journey pages. Missing when the data could not be loaded. */
+  journey?: ChampionshipJourney | null;
 }
 
 export interface PlayoffSection {

@@ -2,7 +2,8 @@
  * Playoff edition pages for the weekly report PDF.
  *
  * Round 1: 2 pages (the games, then the path to the title). Semifinals: 3 pages (the games, a round 1 recap,
- * the path to the title). Championship: 3 pages, drawn by weeklyReportChampionshipPdf.ts.
+ * the path to the title). Championship: 5 pages (3 without the season
+ * journey data), drawn by weeklyReportChampionshipPdf.ts.
  *
  * This file imports the drawing toolkit from weeklyReportPdf.ts, which imports this file back. Nothing here
  * touches those imports while the modules load, only when a page is drawn, so the cycle is safe.
@@ -10,7 +11,7 @@
 import type { PreviewMatchup, ReportData } from "@shared/weeklyReport";
 import { oddsText, type PlayoffGameCard, type PlayoffResultRow, type PlayoffSection, type PlayoffStageKind } from "@shared/playoffReport";
 import { Canvas, COLORS, CONTENT_W, MARGIN, PAGE_H, PAGE_W, fmt, type RGB } from "./weeklyReportPdf";
-import { drawChampionshipEdition } from "./weeklyReportChampionshipPdf";
+import { championshipPageCount, drawChampionshipEdition } from "./weeklyReportChampionshipPdf";
 
 const CARD: RGB = [10, 15, 24];
 const DIM_GREEN: RGB = [15, 107, 77];
@@ -732,5 +733,6 @@ export function drawPlayoffEdition(c: Canvas, report: ReportData, p: PlayoffSect
 
 /** Total pages in the playoff edition for a section (for tests and callers). */
 export function playoffPageCount(p: PlayoffSection): number {
+  if (p.kind === "final") return championshipPageCount(p);
   return p.kind === "round1" ? 2 : 3;
 }

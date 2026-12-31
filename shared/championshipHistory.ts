@@ -102,16 +102,17 @@ export function championshipHistory(history: LeagueHistory, ctx: TitleGameContex
     .sort((x, y) => y.w - x.w || Number(y.season) - Number(x.season))[0];
   const next = leader.w + 1;
   const holder = record ? `${nameIn(record.season, record.id)} in ${record.season}` : "";
-  records.push({
-    label: "MOST WINS IN A SEASON",
-    title: `${leader.f.name} have ${leader.w}, playoffs included`,
-    detail: !record || next > record.w
-      ? `A win makes it ${next}, the most in league history.`
-      : next === record.w
-        ? `A win makes it ${next} and ties ${holder}.`
-        : `A win makes it ${next}. The record is ${record.w}, by ${holder}.`,
-    value: String(next),
-  });
+  // Left out when one more win cannot reach the record.
+  if (!record || next >= record.w) {
+    records.push({
+      label: "MOST WINS IN A SEASON",
+      title: `${leader.f.name} have ${leader.w}, playoffs included`,
+      detail: !record || next > record.w
+        ? `A win makes it ${next}, the most in league history.`
+        : `A win makes it ${next} and ties ${holder}.`,
+      value: String(next),
+    });
+  }
 
   return { stakes, records };
 }

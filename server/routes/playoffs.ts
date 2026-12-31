@@ -12,6 +12,7 @@ import {
   getPlayerStats,
   getWinnersBracket,
   getLosersBracket,
+  getLeagueTransactions,
   type SleeperRoster,
   type SleeperLeagueUser,
   type SleeperMatchup,
@@ -29,6 +30,7 @@ import { summarizeChampionshipOutlook, type ChampionshipOutlook } from "../../sh
 import { loadLeagueHistory } from "../loadLeagueHistory";
 import { headToHeadForMatchups } from "../../shared/weeklyReportHistory";
 import { championshipHistory } from "../../shared/championshipHistory";
+import { buildChampionshipJourney, MOVE_CUTOFF_WEEK } from "../championshipJourney";
 import { fillBracketResults, type RawBracketGame } from "../../shared/playoffReport";
 import { simulateOutlook, type OutlookResult, type OutlookSchedule, type WeeklyRecord } from "../playoffOutlook";
 import { clinchScenarios, type ClinchScenarios } from "../../shared/clinchScenarios";
@@ -130,6 +132,37 @@ async function buildReportInput(
   return { week, rosters, input };
 }
 
+/** The finalists' week-by-week seasons and best roster moves for the championship edition. */
+async function loadChampionshipJourney(leagueId: string, input: ReportInput, finalists: Array<{ rosterId: number; name: string }>) {
+  const playoff = input.playoff!;
+  const league = await getLeague(leagueId);
+  const scoring = (league?.scoring_settings ?? {}) as Record<string, number>;
+  const weeks = Array.from({ length: Math.min(input.week, MOVE_CUTOFF_WEEK) - 1 }, (_, i) => i + 1);
+  const transactions = (
+    await Promise.all(weeks.map(async week => (await getLeagueTransactions(leagueId, week)).map(transaction => ({ week, transaction }))))
+  ).flat();
+  // Weekly stats, to score a dropped player nobody picked up again.
+  const stats = new Map<number, Record<string, any>>();
+  await Promise.all(
+    Array.from({ length: input.week - 1 }, (_, i) => i + 1).map(async w => {
+      stats.set(w, await getPlayerStats(input.season, w).catch(() => ({})));
+    }),
+  );
+  return buildChampionshipJourney({
+    week: input.week,
+    playoffWeekStart: playoff.playoffWeekStart,
+    playoffTeams: playoff.playoffTeams,
+    medianGame: !!(league?.settings as any)?.league_average_match,
+    rosterIds: input.teams.map(t => t.rosterId),
+    finalists: [finalists[0], finalists[1]],
+    matchupsByWeek: input.matchupsByWeek,
+    transactions,
+    playerName: id => input.players[id]?.name ?? id,
+    freeAgentPoints: (id, w) =>
+      Object.entries(stats.get(w)?.[id] ?? {}).reduce((sum, [key, v]) => sum + (scoring[key] ?? 0) * (Number(v) || 0), 0),
+  });
+}
+
 export function registerPlayoffsRoutes(app: Express): void {
   // Playoff predictor - simulate remaining season
   // Commissioner-only weekly report data (results for week-1, matchups and projections for week).
@@ -142,6 +175,15 @@ export function registerPlayoffsRoutes(app: Express): void {
         return res.status(400).json({ error: "No completed week to report on yet." });
       }
       const report = buildWeeklyReport(input);
+      // The season journey pages. A failure here must not fail the report; the edition just leaves them out.
+      if (report.playoff?.championship && report.playoff.games[0]) {
+        try {
+          const { a, b } = report.playoff.games[0];
+          report.playoff.championship.journey = await loadChampionshipJourney(leagueId, input, [a, b]);
+        } catch (error) {
+          console.error("[Weekly Report] Could not build the season journey:", error);
+        }
+      }
       // All-time head to head. A failure here must not fail the report; the PDF falls back to this season.
       try {
         const history = await loadLeagueHistory(leagueId);
