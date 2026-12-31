@@ -15,7 +15,6 @@ const W = RIGHT - LEFT;
 const CARD: RGB = [10, 15, 24];
 const GOLD_BG: RGB = [26, 22, 8];
 const GOLD_LINE: RGB = [58, 47, 16];
-const SLATE: RGB = [71, 85, 105];
 interface O {
   size: number;
   color?: RGB;
@@ -51,6 +50,16 @@ function pen(c: Canvas) {
   return { text, width, fit, wrap, rect, box, rule, section };
 }
 type Pen = ReturnType<typeof pen>;
+
+/** Each finalist keeps one colour on every page: green for the favourite, blue for the other. */
+function finalists(g: PlayoffGameCard) {
+  const favA = g.probA >= 0.5;
+  const a = favA ? COLORS.green : COLORS.cold;
+  const b = favA ? COLORS.cold : COLORS.green;
+  /** By team name; teams outside the title game stay green. */
+  const of = (name: string) => (name === g.a.name ? a : name === g.b.name ? b : COLORS.green);
+  return { a, b, of };
+}
 
 function frame(c: Canvas, report: ReportData, no: number): Pen {
   c.page(no === 1);
@@ -124,9 +133,9 @@ function pageOne(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     d.box(x1 - w, y + 10, w, 17, COLORS.amber);
     d.text("CLOSE RIVALRY", x1 - w + 7, y + 22, o);
   }
-  const favA = g.probA >= 0.5;
-  const colA = favA ? COLORS.green : COLORS.mid;
-  const colB = favA ? COLORS.mid : COLORS.green;
+  const team = finalists(g);
+  const colA = team.a;
+  const colB = team.b;
   d.text(`#${g.a.seed} SEED | ${g.a.record}`, x0, y + 50, { size: 10, bold: true, color: COLORS.mid });
   d.text(`#${g.b.seed} SEED | ${g.b.record}`, x1, y + 50, { size: 10, bold: true, color: COLORS.mid, align: "right" });
   const nameO: O = { size: 30, head: true };
@@ -142,8 +151,8 @@ function pageOne(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
   const barW = x1 - x0 - 124;
   d.text(oddsText(g.probA), x0, by + 11, { size: 18, head: true, color: colA });
   d.text(oddsText(1 - g.probA), x1, by + 11, { size: 18, head: true, color: colB, align: "right" });
-  d.rect(barX, by, barW * g.probA, 8, favA ? COLORS.green : SLATE);
-  d.rect(barX + barW * g.probA, by, barW * (1 - g.probA), 8, favA ? SLATE : COLORS.green);
+  d.rect(barX, by, barW * g.probA, 8, colA);
+  d.rect(barX + barW * g.probA, by, barW * (1 - g.probA), 8, colB);
   d.rule(x0, x1, y + 128);
 
   // Series, streak and how they got here
@@ -175,7 +184,7 @@ function pageOne(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     let size = 22;
     while (size > 13 && d.width(cell.value, { size, head: true }) > cw) size -= 1;
     d.text(d.fit(cell.value, cw, { size, head: true }), x, y + 178, { size, head: true });
-    d.text(d.fit(cell.sub, cw, { size: 11 }), x, y + 198, { size: 11, color: COLORS.mid });
+    if (cell.sub) d.text(d.fit(cell.sub, cw, { size: 11 }), x, y + 198, { size: 11, color: COLORS.mid });
   });
   y += cardH + 14;
 
@@ -190,19 +199,18 @@ function pageOne(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     const lx = LEFT + 50;
     const rx = mid + 33;
     rows.forEach(r => {
-      const aw = r.a >= r.b;
       const base = y + 12;
-      d.text(fmt(r.a), LEFT + 40, base + 1, { size: 15, head: true, color: aw ? COLORS.green : COLORS.mid, align: "right" });
+      d.text(fmt(r.a), LEFT + 40, base + 1, { size: 15, head: true, color: colA, align: "right" });
       d.rect(lx, y + 3, half, 7, COLORS.line);
-      d.rect(lx + half * (1 - r.a / max), y + 3, (half * r.a) / max, 7, aw ? COLORS.green : SLATE);
+      d.rect(lx + half * (1 - r.a / max), y + 3, (half * r.a) / max, 7, colA);
       d.text(r.pos, mid, base - 1, { size: 11, bold: true, align: "center" });
       d.rect(rx, y + 3, half, 7, COLORS.line);
-      d.rect(rx, y + 3, (half * r.b) / max, 7, aw ? SLATE : COLORS.green);
-      d.text(fmt(r.b), RIGHT - 40, base + 1, { size: 15, head: true, color: aw ? COLORS.mid : COLORS.green });
+      d.rect(rx, y + 3, (half * r.b) / max, 7, colB);
+      d.text(fmt(r.b), RIGHT - 40, base + 1, { size: 15, head: true, color: colB });
       y += rowH;
     });
-    d.text(g.a.name.toUpperCase(), LEFT, y + 12, { size: 10, color: COLORS.mid });
-    d.text(g.b.name.toUpperCase(), RIGHT, y + 12, { size: 10, color: COLORS.mid, align: "right" });
+    d.text(g.a.name.toUpperCase(), LEFT, y + 12, { size: 10, color: colA });
+    d.text(g.b.name.toUpperCase(), RIGHT, y + 12, { size: 10, color: colB, align: "right" });
     y += 26;
   }
 
@@ -216,7 +224,7 @@ function pageOne(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
       d.box(x, y, pw, 58, COLORS.line, CARD);
       d.text(d.fit(`${k.pos} | ${k.team.toUpperCase()}`, pw - 20, { size: 9.5, bold: true, spacing: 0.6 }), x + 10, y + 16, { size: 9.5, bold: true, color: COLORS.mid, spacing: 0.6 });
       const no: O = { size: 16, head: true };
-      d.text(d.fit(k.name.toUpperCase(), pw - 20, no), x + 10, y + 36, { ...no, color: (k.side === "a") === favA ? COLORS.green : COLORS.mid });
+      d.text(d.fit(k.name.toUpperCase(), pw - 20, no), x + 10, y + 36, { ...no, color: k.side === "a" ? colA : colB });
       d.text(`${fmt(k.points)} projected`, x + 10, y + 51, { size: 11, color: COLORS.mid });
     });
     y += 72;
@@ -258,9 +266,9 @@ function pageTwo(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
 
   d.section("SEASON SIDE BY SIDE", LEFT, y, W);
   y += 24;
-  const favA = g.probA >= 0.5;
-  d.text(d.fit(a.name.toUpperCase(), 340, { size: 18, head: true }), LEFT, y + 18, { size: 18, head: true, color: favA ? COLORS.green : COLORS.mid });
-  d.text(d.fit(b.name.toUpperCase(), 340, { size: 18, head: true }), RIGHT, y + 18, { size: 18, head: true, color: favA ? COLORS.mid : COLORS.green, align: "right" });
+  const team = finalists(g);
+  d.text(d.fit(a.name.toUpperCase(), 340, { size: 18, head: true }), LEFT, y + 18, { size: 18, head: true, color: team.a });
+  d.text(d.fit(b.name.toUpperCase(), 340, { size: 18, head: true }), RIGHT, y + 18, { size: 18, head: true, color: team.b, align: "right" });
   y += 28;
   const num = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const lines: Array<[string, (r: RoadSide) => string]> = [
@@ -288,10 +296,10 @@ function pageTwo(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     d.box(LEFT, y, W, 82, COLORS.line, CARD);
     d.text(r.tag, LEFT + 16, y + 19, { size: 10, bold: true, color: COLORS.mid, spacing: 1.5 });
     const no: O = { size: 20, head: true };
-    d.text(d.fit(r.winner.name.toUpperCase(), 220, no), LEFT + 16, y + 51, { ...no, color: COLORS.green });
+    d.text(d.fit(r.winner.name.toUpperCase(), 220, no), LEFT + 16, y + 51, { ...no, color: team.of(r.winner.name) });
     d.text(d.fit(r.loser.name.toUpperCase(), 220, no), RIGHT - 16, y + 51, { ...no, color: COLORS.mid, align: "right" });
     const mid = LEFT + W / 2;
-    d.text(fmt(r.winner.points), mid - 8, y + 53, { size: 30, head: true, color: COLORS.green, align: "right" });
+    d.text(fmt(r.winner.points), mid - 8, y + 53, { size: 30, head: true, color: team.of(r.winner.name), align: "right" });
     d.text(fmt(r.loser.points), mid + 8, y + 53, { size: 30, head: true, color: COLORS.mid });
     const bench = r.loserBench >= 3 ? ` ${r.loser.name} left ${fmt(r.loserBench)} points on the bench.` : "";
     d.text(d.fit(`A ${fmt(r.margin)} point win.${bench}`, W - 32, { size: 11 }), LEFT + 16, y + 72, { size: 11, color: COLORS.mid });
@@ -309,10 +317,10 @@ function pageTwo(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     const t = recap.top[i];
     if (t) {
       d.rule(LEFT, LEFT + colW, ry, COLORS.rowLine);
-      d.text(t.pos, LEFT, ry + 16, { size: 9.5, bold: true, color: COLORS.green, spacing: 1.5 });
+      d.text(t.pos, LEFT, ry + 16, { size: 9.5, bold: true, color: team.of(t.team), spacing: 1.5 });
       d.text(d.fit(t.name, colW - 70, { size: 13, bold: true }), LEFT, ry + 32, { size: 13, bold: true });
       d.text(d.fit(t.team, colW - 70, { size: 11 }), LEFT, ry + 47, { size: 11, color: COLORS.mid });
-      d.text(fmt(t.points), LEFT + colW, ry + 36, { size: 22, head: true, color: COLORS.green, align: "right" });
+      d.text(fmt(t.points), LEFT + colW, ry + 36, { size: 22, head: true, color: team.of(t.team), align: "right" });
     }
     const aw = recap.awards[i];
     if (aw) {
@@ -332,8 +340,8 @@ function pageTwo(c: Canvas, report: ReportData, p: PlayoffSection, g: PlayoffGam
     const bx = LEFT + 162;
     const bw = W - 162 - 140;
     d.rect(bx, y + 4, bw, 7, COLORS.line);
-    d.rect(bx, y + 4, (bw * value) / 100, 7, COLORS.green);
-    d.text(`${value}%`, bx + bw + 10, y + 12, { size: 14, head: true, color: COLORS.green });
+    d.rect(bx, y + 4, (bw * value) / 100, 7, team.of(e.name));
+    d.text(`${value}%`, bx + bw + 10, y + 12, { size: 14, head: true, color: team.of(e.name) });
     d.text(`${fmt(e.actual)} / ${fmt(e.optimal)}`, RIGHT, y + 11, { size: 11, color: COLORS.mid, align: "right" });
     y += 19;
   }
@@ -356,6 +364,7 @@ function row(d: Pen, y: number, r: { label: string; color: RGB; title: string; d
 function pageThree(c: Canvas, report: ReportData, p: PlayoffSection) {
   const d = frame(c, report, 3);
   const x = p.championship!;
+  const team = finalists(p.games[0]);
   title(d, "WHAT DECIDES IT", "Swing factors and what is on the line");
   let y = 152;
 
@@ -381,7 +390,7 @@ function pageThree(c: Canvas, report: ReportData, p: PlayoffSection) {
   if (e) {
     y = row(d, y, {
       label: "UNDERDOG'S EDGE",
-      color: COLORS.green,
+      color: team.of(e.team),
       title: `${e.team} at ${e.pos}`,
       detail: `${e.team} project ${fmt(e.theirs)} to ${fmt(e.others)} for ${e.otherTeam}, their largest position advantage.`,
       value: `+${fmt(e.theirs - e.others)}`,
@@ -390,7 +399,7 @@ function pageThree(c: Canvas, report: ReportData, p: PlayoffSection) {
   if (x.bench) {
     y = row(d, y, {
       label: "BENCH PLAYER TO KNOW",
-      color: COLORS.green,
+      color: team.of(x.bench.team),
       title: `${x.bench.name}, ${x.bench.pos}, ${x.bench.team}`,
       detail: `The underdog's top projected reserve if a starter is ruled out late.`,
       value: fmt(x.bench.points),
@@ -409,13 +418,12 @@ function pageThree(c: Canvas, report: ReportData, p: PlayoffSection) {
     d.section("WHAT A WIN MEANS", LEFT, y, W, COLORS.amber);
     y += 24;
     const colW = (W - 22) / 2;
-    const favA = p.games[0].probA >= 0.5;
     const body = x.stakes.map(s => d.wrap(s.detail, colW - 36, { size: 12 }));
     const h = 92 + Math.max(...body.map(b => b.length)) * 18;
     x.stakes.slice(0, 2).forEach((s, i) => {
       const bx = LEFT + i * (colW + 22);
       d.box(bx, y, colW, h, GOLD_LINE, GOLD_BG);
-      d.text(d.fit(s.team.toUpperCase(), colW - 36, { size: 20, head: true }), bx + 18, y + 33, { size: 20, head: true, color: (i === 0) === favA ? COLORS.green : COLORS.mid });
+      d.text(d.fit(s.team.toUpperCase(), colW - 36, { size: 20, head: true }), bx + 18, y + 33, { size: 20, head: true, color: i === 0 ? team.a : team.b });
       d.text(s.headline, bx + 18, y + 70, { size: 28, head: true, color: COLORS.amber });
       body[i].forEach((l, j) => d.text(l, bx + 18, y + 94 + j * 18, { size: 12, color: COLORS.mid }));
     });
