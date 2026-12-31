@@ -166,6 +166,12 @@ export function registerCommissionerEditRoutes(app: Express) {
         before = JSON.parse(existing?.salaries || "{}");
       } catch { /* */ }
 
+      // New figures must be whole $M. A season left as it was keeps its saved amount, decimals and all.
+      const decimal = Object.entries(salaries as Record<string, unknown>).some(
+        ([y, v]) => !Number.isInteger(Number(v)) && Math.round(Number(v) * 10) !== Number(before[y]),
+      );
+      if (decimal) return res.status(400).json({ error: "Salaries must be whole numbers" });
+
       const f = flags ?? {};
       const pick = (key: string, current: number | undefined) => (typeof f[key] === "boolean" ? (f[key] ? 1 : 0) : (current ?? 0));
       const tagged = pick("tagged", existing?.franchiseTagUsed);

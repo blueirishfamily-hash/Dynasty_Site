@@ -12,7 +12,7 @@ import {
 } from "./shared";
 import { auditActor, requireCommissioner } from "../security/guards";
 import { rulesForSleeperLeague } from "../leagueRules";
-import { extensionMultiplier, lengthLimit } from "../../shared/leagueRules";
+import { extensionMultiplier, lengthLimit, wholeSalary, wholeSalaryTenths } from "../../shared/leagueRules";
 
 export function registerContractsRoutes(app: Express): void {
   // Create (or fix) rookie contracts for everyone drafted in this season's rookie draft. Commissioner only.
@@ -346,6 +346,8 @@ export function registerContractsRoutes(app: Express): void {
 
       extensionSalary = Math.max(extensionSalary, minTenths);
 
+      extensionSalary = wholeSalaryTenths(extensionSalary);
+
       console.log(`[Rookie Extension] ${player.full_name || playerId} (${position}): adjustedPPG=${adjustedPPG.toFixed(1)}, rank=${rank}/${totalPlayers}, salary=${extensionSalary/10}M`);
 
       res.json({
@@ -502,12 +504,12 @@ export function registerContractsRoutes(app: Express): void {
 
       baseSalary = Math.max(baseSalary, minTenths);
 
-      // League multipliers by length (ATL: 1 yr 80%, 2 yr 90%, 3 yr 100%, 4 yr 110%), rounded up to whole $M.
+      // League multipliers by length (ATL: 1 yr 80%, 2 yr 90%, 3 yr 100%, 4 yr 110%), rounded to whole $M, .5 up.
       const baseSalaryMillions = baseSalary / 10;
-      const salary1Year = Math.ceil(baseSalaryMillions * extensionMultiplier(extRules, 1)) * 10;
-      const salary2Year = Math.ceil(baseSalaryMillions * extensionMultiplier(extRules, 2)) * 10;
-      const salary3Year = Math.ceil(baseSalaryMillions * extensionMultiplier(extRules, 3)) * 10;
-      const salary4Year = Math.ceil(baseSalaryMillions * extensionMultiplier(extRules, 4)) * 10;
+      const salary1Year = wholeSalary(baseSalaryMillions * extensionMultiplier(extRules, 1)) * 10;
+      const salary2Year = wholeSalary(baseSalaryMillions * extensionMultiplier(extRules, 2)) * 10;
+      const salary3Year = wholeSalary(baseSalaryMillions * extensionMultiplier(extRules, 3)) * 10;
+      const salary4Year = wholeSalary(baseSalaryMillions * extensionMultiplier(extRules, 4)) * 10;
 
       console.log(`[Non-Rookie Extension] ${player.full_name || playerId} (${position}): adjustedPPG=${adjustedPPG.toFixed(1)}, rank=${rank}/${totalPlayers}, baseSalary=${baseSalary/10}M`);
 
@@ -718,14 +720,15 @@ export function registerContractsRoutes(app: Express): void {
 
       if (isRookieContract) {
         // Rookie extensions: flat PPG salary for all years
-        extensionSalary1 = salary;
-        if (extensionType >= 2) extensionSalary2 = salary;
-        if (extensionType >= 3) extensionSalary3 = salary;
-        if (extensionType >= 4) extensionSalary4 = salary;
+        const flat = wholeSalaryTenths(salary);
+        extensionSalary1 = flat;
+        if (extensionType >= 2) extensionSalary2 = flat;
+        if (extensionType >= 3) extensionSalary3 = flat;
+        if (extensionType >= 4) extensionSalary4 = flat;
       } else {
         // Non-rookie extensions: PPG-based with the league's multipliers by length
         const baseSalaryMillions = salary / 10;
-        const salaryPerYear = Math.ceil(baseSalaryMillions * extensionMultiplier(rules, extensionType)) * 10;
+        const salaryPerYear = wholeSalary(baseSalaryMillions * extensionMultiplier(rules, extensionType)) * 10;
         extensionSalary1 = salaryPerYear;
         if (extensionType >= 2) extensionSalary2 = salaryPerYear;
         if (extensionType >= 3) extensionSalary3 = salaryPerYear;
@@ -1016,9 +1019,9 @@ export function registerContractsRoutes(app: Express): void {
         salariesByPosition[pos].push(Number(currentSalary));
       }
       const positionSalaries = salariesByPosition[position] || [];
-      // Tag price: average of the league's top-N non-rookie salaries at the position (ATL: 5), rounded up to $0.1M.
+      // Tag price: average of the league's top-N non-rookie salaries at the position (ATL: 5), rounded to whole $M, .5 up.
       const top = positionSalaries.sort((a, b) => b - a).slice(0, tagRules.franchiseTag.topSalaries);
-      const franchiseSalaryTenths = top.length > 0 ? Math.ceil(top.reduce((s, n) => s + n, 0) / top.length) : 0;
+      const franchiseSalaryTenths = top.length > 0 ? wholeSalaryTenths(top.reduce((s, n) => s + n, 0) / top.length) : 0;
 
       salaries[String(franchiseYear)] = franchiseSalaryTenths;
       const salariesPayload = JSON.stringify(salaries);

@@ -1,3 +1,4 @@
+import { wholeSalary } from "@shared/leagueRules";
 import { useCallback, useEffect, useState } from "react";
 
 // Extensions wait on the server as "pending" rows. Franchise tags wait here, in this browser,
@@ -106,7 +107,7 @@ export function tagSalary(
   }
   const top = tenths.sort((a, b) => b - a).slice(0, topSalaries);
   if (top.length === 0) return 0;
-  return Math.ceil(top.reduce((s, n) => s + n, 0) / top.length) / 10;
+  return wholeSalary(top.reduce((s, n) => s + n, 0) / top.length / 10);
 }
 
 export interface EffectContract extends SalaryContract {

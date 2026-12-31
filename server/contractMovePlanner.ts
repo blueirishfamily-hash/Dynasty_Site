@@ -13,6 +13,7 @@
 //
 // Pending extensions move with a traded player (see the executor). That is the current decision and may be revised
 // later: for example, a pending extension might better be dropped when the player changes teams.
+import { wholeSalary } from "../shared/leagueRules";
 import { deadCapForEndedContract, type DeadCapShares } from "../shared/contractRules";
 
 export type MoveKind = "trade_move" | "commissioner_move" | "drop" | "pickup";
@@ -295,7 +296,7 @@ export function planContractMoves(input: PlanInput): PlannedMove[] {
         const amount = tx.type === "waiver" && Number.isFinite(bid) ? Math.max(rules.salary, bid) : rules.salary;
         const years = Math.max(1, rules.years);
         const salaries: Record<string, number> = { ...(existing?.salaries ?? {}) };
-        for (let i = 0; i < years; i++) salaries[String(contractYear + i)] = Math.round(amount * 10);
+        for (let i = 0; i < years; i++) salaries[String(contractYear + i)] = wholeSalary(amount) * 10;
         const name = playerName(playerId);
         const how = tx.type === "waiver" ? `waiver claim${Number.isFinite(bid) ? ` for $${bid}` : ""}` : "free agent pickup";
         const effect: MoveEffect = { type: "sign", rosterId, salaries, years, amount, fromYear: contractYear };

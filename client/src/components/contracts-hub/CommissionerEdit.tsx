@@ -223,8 +223,8 @@ export function CommissionerContractEditor({
                 type="number"
                 min={0}
                 max={TOTAL_CAP}
-                step={0.5}
-                inputMode="decimal"
+                step={1}
+                inputMode="numeric"
                 placeholder="0"
                 value={sal[y] ?? ""}
                 onChange={e => setSal(s => ({ ...s, [y]: e.target.value }))}
@@ -384,7 +384,7 @@ export function CommissionerRosterTools({
     const salary = parseFloat(form.salary);
     const n = Math.max(1, Math.min(5, parseInt(form.years, 10) || 1));
     const start = parseInt(form.start, 10) || currentYear;
-    if (!(salary > 0)) return toast({ title: "Enter a salary above $0", variant: "destructive" });
+    if (!(salary > 0) || !Number.isInteger(salary)) return toast({ title: "Enter a whole-number salary above $0", variant: "destructive" });
     const salaries = Object.fromEntries(Array.from({ length: n }, (_, i) => [start + i, salary]));
     const done = await run(
       () => send("POST", `/api/league/${leagueId}/commissioner/contract`, { userId, rosterId, playerId, salaries, reason }),
@@ -470,7 +470,7 @@ export function CommissionerRosterTools({
             </div>
             {addFor === p.id && (
               <div className="border-t border-border/60 px-3 py-3 flex flex-wrap items-end gap-3">
-                <Field label="Salary ($M / yr)"><Input type="number" min={0.5} step={0.5} value={form.salary} onChange={e => setForm(f => ({ ...f, salary: e.target.value }))} className="h-8 w-24" /></Field>
+                <Field label="Salary ($M / yr)"><Input type="number" min={1} step={1} value={form.salary} onChange={e => setForm(f => ({ ...f, salary: e.target.value }))} className="h-8 w-24" /></Field>
                 <Field label="Years"><Input type="number" min={1} max={leagueRules.maxContractYears} value={form.years} onChange={e => setForm(f => ({ ...f, years: e.target.value }))} className="h-8 w-20" /></Field>
                 <Field label="Starts"><Input type="number" value={form.start} onChange={e => setForm(f => ({ ...f, start: e.target.value }))} className="h-8 w-24" /></Field>
                 <Button size="sm" disabled={!reason || busy} onClick={() => createContract(p.id)}>Create contract</Button>

@@ -682,8 +682,8 @@ export function FreeAgencyBiddingTab({
                       type="button"
                       variant="outline"
                       className="h-11 w-11 text-lg"
-                      aria-label="Lower salary by 0.5"
-                      onClick={() => setSalary(String(Math.max(0, salaryNum - 0.5)))}
+                      aria-label="Lower salary by 1"
+                      onClick={() => setSalary(String(Math.max(0, Math.ceil(salaryNum) - 1)))}
                     >
                       −
                     </Button>
@@ -691,8 +691,8 @@ export function FreeAgencyBiddingTab({
                       id="fa-salary"
                       type="number"
                       min={0}
-                      step={0.5}
-                      placeholder="0.0"
+                      step={1}
+                      placeholder="0"
                       value={salary}
                       onChange={e => setSalary(e.target.value)}
                       className="h-11 text-center text-lg font-semibold"
@@ -701,8 +701,8 @@ export function FreeAgencyBiddingTab({
                       type="button"
                       variant="outline"
                       className="h-11 w-11 text-lg"
-                      aria-label="Raise salary by 0.5"
-                      onClick={() => setSalary(String(salaryNum + 0.5))}
+                      aria-label="Raise salary by 1"
+                      onClick={() => setSalary(String(Math.floor(salaryNum) + 1))}
                     >
                       +
                     </Button>
@@ -770,7 +770,7 @@ export function FreeAgencyBiddingTab({
                   />
                 </div>
 
-                <Button className="h-11 w-full text-base font-semibold" disabled={salaryNum <= 0 || placeBid.isPending} onClick={() => placeBid.mutate()}>
+                <Button className="h-11 w-full text-base font-semibold" disabled={salaryNum <= 0 || !Number.isInteger(salaryNum) || placeBid.isPending} onClick={() => placeBid.mutate()}>
                   {isUpdate ? "Update bid" : "Submit bid"}
                 </Button>
                 <p className="text-[11px] text-muted-foreground">

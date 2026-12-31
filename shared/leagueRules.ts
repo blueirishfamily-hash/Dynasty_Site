@@ -66,6 +66,17 @@ export interface LeagueRules {
   };
 }
 
+/** A salary in $M as a whole number, with .5 rounding up. Every newly calculated salary goes through this. */
+export function wholeSalary(millions: number): number {
+  // The nudge keeps a product such as 1.45 * 10 from landing a hair under its half.
+  return Math.floor(millions + 0.5 + 1e-9);
+}
+
+/** The same for a figure in stored units (tenths of $M). */
+export function wholeSalaryTenths(tenths: number): number {
+  return wholeSalary(tenths / 10) * 10;
+}
+
 function activePhasesFor(rfaEnabled: boolean): LeaguePhaseId[] {
   return rfaEnabled ? [...LEAGUE_PHASES] : LEAGUE_PHASES.filter((p) => p !== "rfa_match_1" && p !== "rfa_match_2");
 }
@@ -108,9 +119,9 @@ export function activePhases(rules: Pick<LeagueRules, "rfaEnabled">): LeaguePhas
 
 /** Rookie salary for a pick under the given scale. Rounds after 3 have no scale. */
 export function rookieSalaryFromScale(scale: RookieScale, round: number, draftSlot: number): number {
-  if (round === 1) return scale.round1BySlot[String(draftSlot)] ?? scale.round1Default;
-  if (round === 2) return scale.round2;
-  if (round === 3) return scale.round3;
+  if (round === 1) return wholeSalary(scale.round1BySlot[String(draftSlot)] ?? scale.round1Default);
+  if (round === 2) return wholeSalary(scale.round2);
+  if (round === 3) return wholeSalary(scale.round3);
   return 0;
 }
 
@@ -149,18 +160,18 @@ export function validateRules(r: LeagueRules): string[] {
   num(r.maxContractYears, "Max contract length", 1, 10, true);
   num(r.rookieContractYears, "Rookie contract length", 1, 10, true);
   if (r.rookieContractYears > r.maxContractYears) errors.push("Rookie contracts can't be longer than the max contract length.");
-  for (const [slot, v] of Object.entries(r.rookieScale?.round1BySlot ?? {})) num(v, `Round 1 pick ${slot} salary`, 0, r.salaryCap);
-  num(r.rookieScale?.round1Default, "Round 1 later picks salary", 0, r.salaryCap);
-  num(r.rookieScale?.round2, "Round 2 salary", 0, r.salaryCap);
-  num(r.rookieScale?.round3, "Round 3 salary", 0, r.salaryCap);
+  for (const [slot, v] of Object.entries(r.rookieScale?.round1BySlot ?? {})) num(v, `Round 1 pick ${slot} salary`, 0, r.salaryCap, true);
+  num(r.rookieScale?.round1Default, "Round 1 later picks salary", 0, r.salaryCap, true);
+  num(r.rookieScale?.round2, "Round 2 salary", 0, r.salaryCap, true);
+  num(r.rookieScale?.round3, "Round 3 salary", 0, r.salaryCap, true);
   num(r.contractDeadlineWeek, "Deadline week", 1, 18, true);
   if (typeof r.rfaEnabled !== "boolean") errors.push("RFA must be on or off.");
   num(r.inSeasonPickup?.years, "Pickup contract years", 1, r.maxContractYears, true);
-  num(r.inSeasonPickup?.salary, "Pickup contract salary", 0, r.salaryCap);
+  num(r.inSeasonPickup?.salary, "Pickup contract salary", 0, r.salaryCap, true);
   num(r.franchiseTag?.topSalaries, "Tag price salaries", 1, 32, true);
   num(r.franchiseTag?.perTeamPerSeason, "Tags per team", 0, 10, true);
   for (const k of ["1", "2", "3", "4"] as const) num(r.extensions?.multipliers?.[k], `${k}-year extension multiplier`, 0.1, 3);
-  num(r.extensions?.minSalary, "Minimum extension salary", 0, r.salaryCap);
+  num(r.extensions?.minSalary, "Minimum extension salary", 0, r.salaryCap, true);
   num(r.extensions?.rookiePerSeason, "Rookie extensions per team", 0, 20, true);
   num(r.extensions?.rookieFourYearPerSeason, "4-year rookie extensions per team", 0, 20, true);
   num(r.extensions?.nonRookiePerSeason, "Non-rookie extensions per team", 0, 20, true);

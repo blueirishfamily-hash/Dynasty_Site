@@ -1,3 +1,4 @@
+import { wholeSalary } from "../shared/leagueRules";
 import type { Express } from "express";
 import { storage } from "./storage";
 import { registerSandboxRoutes } from "./testSandbox";
@@ -406,6 +407,9 @@ export function registerContractHubRoutes(app: Express) {
       if (!Number.isInteger(years) || years < 1 || years > rules.maxContractYears) {
         return res.status(400).json({ error: `Contracts can be 1 to ${rules.maxContractYears} years` });
       }
+      if (!Number.isInteger(Number(bidAmount)) || Number(bidAmount) < 0) {
+        return res.status(400).json({ error: "Salaries must be whole numbers" });
+      }
       // With RFA off, every bid is a plain free agent bid.
       const bidIsRfa = rules.rfaEnabled && !!isRfa;
       if (bidIsRfa && originalRosterId === rosterId) {
@@ -580,7 +584,7 @@ export function registerContractHubRoutes(app: Express) {
         // A kept win is a signed contract right away: years from this season at the winning yearly salary.
         if (result === "kept" && !(rules.rfaEnabled && w.isRfa === 1)) {
           const years = Math.max(1, w.contractYears || 1);
-          const tenths = Math.round(Number(w.bidAmount) * 10);
+          const tenths = wholeSalary(Number(w.bidAmount)) * 10;
           const salaries: Record<string, number> = {};
           for (let y = season; y < season + years; y++) salaries[String(y)] = tenths;
           await storage.upsertPlayerContract({

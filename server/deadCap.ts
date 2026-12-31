@@ -15,6 +15,7 @@
  * share for how many contract years are left from that season on (ATL: 1 left = 0%, 2 = 25%, 3 = 50%, 4 = 75%,
  * 5 or more = 100%). See LeagueRules.deadCap.
  */
+import { wholeSalary } from "../shared/leagueRules";
 import { storage } from "./storage";
 import { getLeagueRosters, getLeagueTransactions, getAllPlayers, getNFLState } from "./sleeper";
 import { currentSandboxId } from "./testSandbox";
@@ -133,7 +134,7 @@ async function processDrops(leagueId: string): Promise<number> {
 
   const rules = await rulesForSleeperLeague(leagueId);
   /** The league's in-season pickup contract, in tenths per season. */
-  const pickupTenths = Math.round(rules.inSeasonPickup.salary * 10);
+  const pickupTenths = wholeSalary(rules.inSeasonPickup.salary) * 10;
   const pickupYears = Math.max(1, rules.inSeasonPickup.years);
   let ended = 0;
   let players: Record<string, any> | null = null;

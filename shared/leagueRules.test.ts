@@ -12,6 +12,8 @@ import {
   rookieSalaryFromScale,
   rulesForSeason,
   validateRules,
+  wholeSalary,
+  wholeSalaryTenths,
 } from "./leagueRules";
 
 describe("ATL Dynasty rules", () => {
@@ -77,5 +79,13 @@ describe("rule helpers and validation", () => {
     expect([1, 2, 3, 4, 5, 7].map((y) => deadCapShare(r, y))).toEqual([0, 0.25, 0.5, 0.75, 1, 1]);
     expect([1, 2, 3, 4, 6].map((y) => lengthLimit(r, y))).toEqual([null, 5, 4, 3, 3]);
     expect([1, 2, 3, 4, 5].map((y) => extensionMultiplier(r, y))).toEqual([0.8, 0.9, 1.0, 1.1, 1.1]);
+  });
+});
+
+describe("wholeSalary", () => {
+  it("rounds to whole $M with .5 going up", () => {
+    expect([11.2, 11.5, 11.6, 12].map(wholeSalary)).toEqual([11, 12, 12, 12]);
+    expect(wholeSalary(25 * 1.1)).toBe(28);
+    expect(wholeSalaryTenths(115)).toBe(120);
   });
 });
