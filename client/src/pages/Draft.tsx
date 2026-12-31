@@ -18,7 +18,7 @@ import { DraftCapitalCard } from "@/components/draft-board/DraftCapitalCard";
 import { FutureTileBoard, HistoricalTileBoard } from "@/components/draft-board/PickTileBoard";
 import { DraftOddsHeatmap } from "@/components/draft-board/DraftOddsHeatmap";
 import { drawFinalMaxPf, projectFinalMaxPf, randomNormal } from "@shared/maxPfProjection";
-import { isSupportedBracket, simulateBracketPicks } from "@shared/draftBracketSim";
+import { isSupportedBracket, playoffPickOdds, simulateBracketPicks, type BracketGameState } from "@shared/draftBracketSim";
 import {
   buildDraftCapital,
   buildFutureBoard,
@@ -336,6 +336,7 @@ export default function Draft() {
   const { data: bracketData } = useQuery<{
     matchups: BracketMatchup[];
     consolationMatchups?: PlacementMatchup[];
+    games?: BracketGameState[];
   }>({
     queryKey: ["/api/sleeper/league", league?.leagueId, "bracket"],
     queryFn: async () => {
@@ -438,6 +439,24 @@ export default function Draft() {
       return a.pick - b.pick;
     });
 
+  // Pick odds for the playoff teams from the real bracket: results so far, then only the games left to play.
+  // Null until the playoffs are under way, or for a bracket this cannot work out.
+  const livePlayoffOdds = (rand?: () => number): Map<number, number[]> | null => {
+    const playoffStart = league?.playoffWeekStart || 15;
+    const week = playoffPredictions?.currentWeek;
+    const started =
+      playoffPredictions?.seasonType === "post" || playoffPredictions?.seasonType === "off" ||
+      (week !== undefined && week >= playoffStart);
+    if (!bracketData?.games || !started) return null;
+    const strength = (rosterId: number) => {
+      const pred = playoffPredictions?.predictions?.find((p) => p.rosterId === rosterId);
+      return { rosterId, mean: pred?.projectedPointsPerWeek ?? 140, sd: pred?.projectedStdPerWeek ?? 20 };
+    };
+    const teams = league?.totalRosters || 12;
+    const inBracket = new Set(bracketData.games.flatMap((g) => [g.team1, g.team2]).filter((t) => t != null)).size;
+    return playoffPickOdds(bracketData.games, strength, teams - inBracket, 10000, rand);
+  };
+
   // Draft order from Draft Odds logic (standings + max PF, bracket when postseason). Used so Future Picks follows Draft Odds until Sleeper assigns picks.
   // Projected FINAL Max PF for every team. Non-playoff teams draft lowest Max PF first, and while the season
   // is still going a team's Max PF is only the weeks played so far, so this adds the weeks still to play.
@@ -488,6 +507,20 @@ export default function Draft() {
     };
 
     const bracketPickAssignment = getBracketPickAssignment();
+
+    // Once the playoffs start: teams that missed them by Max PF, then playoff teams by the pick they are likeliest to
+    // end up with. A fixed seed keeps the order from shuffling between page loads.
+    let seed = 2024;
+    const live = livePlayoffOdds(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    if (live) {
+      const average = (id: number) => live.get(id)!.reduce((sum, pct, i) => sum + pct * i, 0);
+      const missed = standingsList
+        .filter((row: { rosterId: number }) => !live.has(row.rosterId))
+        .sort((a: { maxPointsFor: number }, b: { maxPointsFor: number }) => a.maxPointsFor - b.maxPointsFor)
+        .map((row: { rosterId: number }) => row.rosterId);
+      const order = [...missed, ...Array.from(live.keys()).sort((a, b) => average(a) - average(b))];
+      if (order.length === nTeams) return order;
+    }
 
     if (regularSeasonEnded) {
       const bracketRosterIds = new Set(bracketPickAssignment.keys());
@@ -838,8 +871,17 @@ export default function Draft() {
         }
       });
       
-      // For non-locked playoff teams, run Monte Carlo with exit-round simulation (champion → 12, runner-up → 11, SF → 9-10, QF → 6-8)
-      if (clinched.length > 0) {
+      // Playoff teams: only the picks each can still reach on the real bracket.
+      const live = livePlayoffOdds();
+      if (live) {
+        teamsWithData.forEach(team => {
+          const odds = live.get(team.rosterId);
+          if (odds) team.pickOdds = odds;
+        });
+      }
+
+      // Without a usable bracket: run Monte Carlo with exit-round simulation (champion → 12, runner-up → 11, SF → 9-10, QF → 6-8)
+      if (!live && clinched.length > 0) {
         for (let sim = 0; sim < SIMULATIONS; sim++) {
           const outcome = simulatePlayoffPicks(clinched);
           outcome.forEach((pickIndex, rosterId) => {

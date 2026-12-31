@@ -110,3 +110,66 @@ export function simulateBracketPicks(
   give(final.winner, n - 1);
   return picks;
 }
+
+/** One game of Sleeper's winners bracket, including the placement games. */
+export interface BracketGameState {
+  id: number;
+  round: number;
+  /** 1 for the title game, 3 and 5 for the games for third and fifth place. */
+  placement: number | null;
+  team1: number | null;
+  team2: number | null;
+  /** Where a side comes from while it is still unknown: the winner or loser of an earlier game. */
+  team1From?: { w?: number; l?: number } | null;
+  team2From?: { w?: number; l?: number } | null;
+  winner: number | null;
+  loser: number | null;
+}
+
+/**
+ * Each playoff team's chance (percent, indexed by 0-based pick) at every draft pick. It follows the real bracket,
+ * not the seeds: games already played stand, and only the games left are simulated, so a team can only get a pick it
+ * can still reach. A placement game decides its own two picks, and a team in none of them takes the pick left over.
+ * Null when the bracket cannot be worked out this way.
+ */
+export function playoffPickOdds(
+  games: BracketGameState[],
+  strength: (rosterId: number) => BracketTeam,
+  firstPick: number,
+  sims = 10000,
+  rand: () => number = Math.random
+): Map<number, number[]> | null {
+  const ordered = [...games].sort((a, b) => a.round - b.round || a.id - b.id);
+  const teams = Array.from(new Set(ordered.flatMap((g) => [g.team1, g.team2]).filter((t): t is number => t != null)));
+  const n = teams.length;
+  if (n < 2 || !ordered.some((g) => g.placement === 1)) return null;
+  const counts = new Map(teams.map((t) => [t, new Array<number>(firstPick + n).fill(0)]));
+  for (let i = 0; i < sims; i++) {
+    const results = new Map<number, { w: number; l: number }>();
+    const picks = new Map<number, number>();
+    const from = (ref?: { w?: number; l?: number } | null) =>
+      ref?.w !== undefined ? results.get(ref.w)?.w : ref?.l !== undefined ? results.get(ref.l)?.l : undefined;
+    for (const g of ordered) {
+      const a = g.team1 ?? from(g.team1From);
+      const b = g.team2 ?? from(g.team2From);
+      if (a == null || b == null) return null;
+      const aWins =
+        g.winner === a || g.winner === b ? g.winner === a : rand() < winProbability(strength(a), strength(b));
+      const result = aWins ? { w: a, l: b } : { w: b, l: a };
+      results.set(g.id, result);
+      if (g.placement != null) {
+        const loserPick = n - g.placement - 1;
+        if (loserPick >= 0) picks.set(result.l, loserPick);
+        if (loserPick + 1 >= 0) picks.set(result.w, loserPick + 1);
+      }
+    }
+    const taken = new Set(picks.values());
+    const free = Array.from({ length: n }, (_, k) => k).filter((k) => !taken.has(k));
+    const unplaced = teams.filter((t) => !picks.has(t));
+    if (unplaced.length > 1 || unplaced.length !== free.length) return null;
+    if (unplaced.length) picks.set(unplaced[0], free[0]);
+    picks.forEach((pick, t) => counts.get(t)![firstPick + pick]++);
+  }
+  counts.forEach((list, t) => counts.set(t, list.map((v) => (v / sims) * 100)));
+  return counts;
+}

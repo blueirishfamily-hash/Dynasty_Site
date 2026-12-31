@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSupportedBracket, normalCdf, simulateBracketPicks, winProbability, type BracketTeam } from "./draftBracketSim";
+import { isSupportedBracket, normalCdf, playoffPickOdds, simulateBracketPicks, winProbability, type BracketGameState, type BracketTeam } from "./draftBracketSim";
 
 function lcg(seed: number) {
   let s = seed;
@@ -75,5 +75,42 @@ describe("simulateBracketPicks", () => {
     for (const pick of [8, 9, 10, 11]) expect(bye[pick] / 20000).toBeGreaterThan(0.15);
     // A first-round team can finish anywhere
     expect(c.get(7)![5] + c.get(7)![6] + c.get(7)![7]).toBeGreaterThan(0);
+  });
+});
+
+describe("playoffPickOdds", () => {
+  // The league's 2026 bracket in championship week: seven teams, roster 9 had the bye.
+  const g = (id: number, round: number, team1: number, team2: number, winner: number | null, placement: number | null = null,
+    team1From?: { w?: number; l?: number }, team2From?: { w?: number; l?: number }): BracketGameState => ({
+    id, round, placement, team1, team2, team1From, team2From, winner, loser: winner == null ? null : winner === team1 ? team2 : team1,
+  });
+  const games = [
+    g(1, 1, 11, 5, 11), g(2, 1, 4, 1, 1), g(3, 1, 7, 8, 8),
+    g(4, 2, 9, 11, 11, null, undefined, { w: 1 }), g(5, 2, 1, 8, 8, null, { w: 2 }, { w: 3 }), g(6, 2, 4, 7, 7, null, { l: 2 }, { l: 3 }),
+    g(7, 3, 11, 8, null, 1, { w: 4 }, { w: 5 }), g(8, 3, 9, 1, null, 3, { l: 4 }, { l: 5 }), g(9, 3, 5, 7, null, 5, { l: 1 }, { w: 6 }),
+  ];
+  const even = (rosterId: number) => team(rosterId, 150);
+  const reachable = (odds: number[]) => odds.flatMap((v, i) => (v > 0 ? [i] : []));
+
+  it("limits each team to the picks its own game decides", () => {
+    const odds = playoffPickOdds(games, even, 5, 2000, lcg(7))!;
+    for (const id of [11, 8]) expect(reachable(odds.get(id)!)).toEqual([10, 11]);
+    for (const id of [9, 1]) expect(reachable(odds.get(id)!)).toEqual([8, 9]);
+    for (const id of [5, 7]) expect(reachable(odds.get(id)!)).toEqual([6, 7]);
+    expect(odds.get(4)![5]).toBe(100);
+  });
+
+  it("locks the picks once a game is final", () => {
+    const final = games.map((x) => (x.id === 7 ? { ...x, winner: 8, loser: 11 } : x));
+    const odds = playoffPickOdds(final, even, 5, 500, lcg(7))!;
+    expect(odds.get(8)![11]).toBe(100);
+    expect(odds.get(11)![10]).toBe(100);
+  });
+
+  it("keeps semifinal losers out of the title picks before the last games are set", () => {
+    const unset = games.map((x) => (x.round === 3 ? { ...x, team1: null, team2: null } : x));
+    const odds = playoffPickOdds(unset, even, 5, 2000, lcg(7))!;
+    for (const id of [9, 1]) expect(reachable(odds.get(id)!)).toEqual([8, 9]);
+    for (const id of [11, 8]) expect(reachable(odds.get(id)!)).toEqual([10, 11]);
   });
 });

@@ -1248,6 +1248,18 @@ export function registerPlayoffsRoutes(app: Express): void {
 
       res.json({
         matchups: bracketWithNames,
+        // The whole winners bracket as Sleeper has it, for the Draft Odds.
+        games: bracket.map(m => ({
+          id: m.m,
+          round: m.r,
+          placement: m.p ?? null,
+          team1: m.t1 ?? null,
+          team2: m.t2 ?? null,
+          team1From: m.t1_from ?? null,
+          team2From: m.t2_from ?? null,
+          winner: m.w ?? null,
+          loser: m.l ?? null,
+        })),
         rounds: maxRound,
         teams: Object.fromEntries(teamMap),
         consolationMatchups: consolationMatchups.length > 0 ? consolationMatchups : undefined,
